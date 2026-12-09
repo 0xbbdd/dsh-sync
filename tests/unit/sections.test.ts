@@ -563,4 +563,70 @@ describe('buildPlan', () => {
     })
     expect(plan.actions.some(action => action.kind === 'push-secret')).toBe(true)
   })
+
+  it('emits remove-local-item when a non-plugin local-edit vs remote-delete conflict is resolved remotely', () => {
+    const editedSnapshot = makeSnapshot({ providers: [{ id: 'gone', displayName: 'gone', models: ['m2-local'] }] })
+    const baseValue = { id: 'gone', entryId: 'llm', models: ['m1'] } as unknown as JsonValue
+    const remoteDoc = remoteSection('providers', { gone: baseValue }, ['gone'])
+    const plan = buildPlan({
+      direction: 'two-way',
+      profile: 'desktop',
+      snapshot: editedSnapshot,
+      remote: new Map([['providers', remoteDoc]]),
+      baseline: {
+        providers: { gone: { hash: sha256Json(comparisonValue('providers', baseValue)), value: baseValue } },
+      },
+      enabled,
+      excluded,
+      resolutions: [{ section: 'providers', id: 'gone', choice: 'remote' }],
+    })
+    expect(plan.conflicts).toHaveLength(0)
+    const removal = plan.actions.find(action => action.kind === 'remove-local-item')
+    expect(removal).toBeDefined()
+    expect(removal?.destructive).toBe(true)
+    expect(removal?.section).toBe('providers')
+    expect(removal?.id).toBe('gone')
+  })
+
+  it('marks write-dsh-config with preferRemote when resolved remotely and warns on incompatible one-way choices', () => {
+    const baseFile = makeConfigFile({ path: 'profiles/desktop/cordis.patch.yml', content: '- id: a\n  config:\n    v: 1\n' })
+    const localFile = makeConfigFile({ path: baseFile.path, content: '- id: a\n  config:\n    v: 2\n' })
+    const remoteFile = makeConfigFile({ path: baseFile.path, content: '- id: a\n  config:\n    v: 3\n' })
+    const dshSnapshot = makeSnapshot({ files: [localFile] })
+    const remoteDoc = remoteSection('dsh-config', { [baseFile.path]: remoteFile as unknown as JsonValue })
+
+    const remoteResolved = buildPlan({
+      direction: 'two-way',
+      profile: 'desktop',
+      snapshot: dshSnapshot,
+      remote: new Map([['dsh-config', remoteDoc]]),
+      baseline: {
+        'dsh-config': {
+          [baseFile.path]: { hash: sha256Json(baseFile as unknown as JsonValue), value: baseFile as unknown as JsonValue },
+        },
+      },
+      enabled,
+      excluded,
+      resolutions: [{ section: 'dsh-config', id: baseFile.path, choice: 'remote' }],
+    })
+    const write = remoteResolved.actions.find(action => action.kind === 'write-dsh-config')
+    expect(write?.preferRemote).toBe(true)
+
+    const pushWithRemoteChoice = buildPlan({
+      direction: 'push',
+      profile: 'desktop',
+      snapshot: dshSnapshot,
+      remote: new Map([['dsh-config', remoteDoc]]),
+      baseline: {
+        'dsh-config': {
+          [baseFile.path]: { hash: sha256Json(baseFile as unknown as JsonValue), value: baseFile as unknown as JsonValue },
+        },
+      },
+      enabled,
+      excluded,
+      resolutions: [{ section: 'dsh-config', id: baseFile.path, choice: 'remote' }],
+    })
+    expect(pushWithRemoteChoice.actions.some(action => action.section === 'dsh-config')).toBe(false)
+    expect(pushWithRemoteChoice.warnings.some(warning => warning.includes('cannot pull remote conflict choice'))).toBe(true)
+  })
 })

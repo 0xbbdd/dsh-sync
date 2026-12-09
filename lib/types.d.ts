@@ -313,6 +313,7 @@ export interface PlanAction {
     values?: JsonObject;
     value?: JsonValue;
     from?: string;
+    preferRemote?: boolean;
 }
 export interface SyncPlan {
     direction: 'push' | 'pull' | 'two-way';

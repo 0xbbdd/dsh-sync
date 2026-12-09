@@ -629,6 +629,7 @@ export interface PlanAction {
   value?: JsonValue
   
   from?: string
+  preferRemote?: boolean
 }
 
 

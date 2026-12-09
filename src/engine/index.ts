@@ -537,12 +537,33 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
         continue
       }
       const base = prepared.baseline[action.section]?.[action.id]?.value
-      const outcome = await applier.apply(action, base === undefined ? {} : { base })
+      const applyOptions = {
+        ...(base === undefined ? {} : { base }),
+        ...(action.preferRemote === true ? { preferRemote: true } : {}),
+      }
+      const outcome = await applier.apply(action, applyOptions)
       outcomes.push(outcome)
     }
 
-    
-    const pushActions = plan.actions.filter(action => isPushAction(action.kind) && shouldRun(action))
+    const appliedNonDshLocal = outcomes.some(
+      outcome => outcome.ok && outcome.skipped !== true && outcome.action.section !== 'dsh-config',
+    )
+    const rawPushActions = plan.actions.filter(action => isPushAction(action.kind) && shouldRun(action))
+    let pushActions = rawPushActions
+    let pushSnapshot = prepared.snapshot
+    if (appliedNonDshLocal && rawPushActions.some(action => action.kind === 'push-dsh-config')) {
+      const postLocalSnapshot = await collect(prepared.config, true)
+      pushSnapshot = postLocalSnapshot
+      const freshLocalDsh = localItemsFor(postLocalSnapshot, 'dsh-config')
+      const beforeLocalDsh = localItemsFor(prepared.snapshot, 'dsh-config')
+      pushActions = rawPushActions.map(action => {
+        if (action.kind !== 'push-dsh-config') return action
+        const afterItem = freshLocalDsh.get(action.id)
+        const beforeItem = beforeLocalDsh.get(action.id)
+        if (afterItem === undefined || beforeItem?.hash === afterItem.hash) return action
+        return { ...action, value: afterItem.value }
+      })
+    }
     const removals = plan.actions.filter(action => action.kind === 'remove-remote-item' && shouldRun(action))
     let revision: string | null = prepared.contents.revision
     let pushed = false
@@ -572,7 +593,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
         prepared.profile,
         deps.device.id,
       )
-      const deviceDocument = buildDeviceDocument(deps.device, prepared.snapshot, prepared.profile, writeTimestamp)
+      const deviceDocument = buildDeviceDocument(deps.device, pushSnapshot, prepared.profile, writeTimestamp)
       const change: StoreChange = {
         profile: prepared.profile,
         sections,

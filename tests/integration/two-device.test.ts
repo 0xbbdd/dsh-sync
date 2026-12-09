@@ -462,6 +462,78 @@ describe('two-device synchronization', () => {
     expect(result.ok).toBe(true)
   })
 
+  it('applies remote choice on a dsh-config patch conflict and converges on next sync', async () => {
+    const backend = createMemoryBackend()
+    const basePatch = '- id: demo\n  name: demo\n  config:\n    v: 1\n'
+    const dshA = await createFakeDsh({ profile: 'desktop', profilePatch: basePatch })
+    const dshB = await createFakeDsh({ profile: 'desktop', profilePatch: basePatch })
+    cleanups.push(() => dshA.cleanup(), () => dshB.cleanup())
+
+    const a = await makeEngine({ dsh: dshA, manager: createRecordingManager([]), backend })
+    const b = await makeEngine({ dsh: dshB, manager: createRecordingManager([]), backend })
+
+    await a.engine.sync({})
+    await b.engine.sync({})
+
+    await dshA.write('profiles/desktop/cordis.patch.yml', '- id: demo\n  name: demo\n  config:\n    v: from-A\n')
+    await dshB.write('profiles/desktop/cordis.patch.yml', '- id: demo\n  name: demo\n  config:\n    v: from-B\n')
+    a.engine.invalidate()
+    b.engine.invalidate()
+    await a.engine.sync({ refresh: true })
+
+    const preview = await b.engine.previewSync({ refresh: true })
+    expect(preview.plan.conflicts.some(c => c.section === 'dsh-config' && c.id === 'profiles/desktop/cordis.patch.yml')).toBe(true)
+
+    const resolved = await b.engine.sync({
+      refresh: true,
+      resolutions: [{ section: 'dsh-config', id: 'profiles/desktop/cordis.patch.yml', choice: 'remote' }],
+    })
+    expect(resolved.ok).toBe(true)
+    expect((await dshB.read('profiles/desktop/cordis.patch.yml')) ?? '').toContain('v: from-A')
+
+    const followUp = await b.engine.previewSync({ refresh: true })
+    expect(followUp.plan.conflicts).toHaveLength(0)
+    expect(followUp.plan.actions).toHaveLength(0)
+  })
+
+  it('refreshes pushed dsh-config after local non-dsh actions mutate cordis.patch.yml', async () => {
+    const backend = createMemoryBackend()
+    const dshA = await createFakeDsh({
+      profile: 'desktop',
+      profilePatch: '- id: mcp-gh\n  name: "@deepseek-ai/dsh-mcp-client"\n  config:\n    serverName: github\n    transport: stdio\n    command: npx\n',
+      entries: [
+        {
+          id: 'mcp-gh',
+          name: '@deepseek-ai/dsh-mcp-client',
+          config: { serverName: 'github', transport: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'] },
+        },
+      ],
+    })
+    const dshB = await createFakeDsh({
+      profile: 'desktop',
+      profilePatch: '- id: b-local\n  name: b-local\n  config:\n    keep: true\n',
+    })
+    cleanups.push(() => dshA.cleanup(), () => dshB.cleanup())
+
+    const a = await makeEngine({ dsh: dshA, manager: createRecordingManager([]), backend })
+    const b = await makeEngine({ dsh: dshB, manager: createRecordingManager([]), backend })
+
+    // Only backup mcp from A (not dsh-config) so B pulls write-mcp AND pushes its own dsh-config in the same sync.
+    await a.config.write({
+      ...(await a.config.read()),
+      scopes: { dshConfig: false, providers: false, plugins: false, pluginConfigs: false, secrets: false, mcp: true },
+    })
+    await a.engine.backup({ refresh: true })
+
+    const syncB = await b.engine.sync({ refresh: true })
+    expect(syncB.ok).toBe(true)
+    expect(syncB.pushed).toBe(true)
+
+    const storedPatch = backend.snapshot()['profiles/desktop/dsh-config.json'] ?? ''
+    expect(storedPatch).toContain('b-local')
+    expect(storedPatch).toContain('serverName: github')
+  })
+
   it('reports a not-configured state without a backend address', async () => {
     const dsh = await createFakeDsh({ profile: 'desktop' })
     cleanups.push(() => dsh.cleanup())

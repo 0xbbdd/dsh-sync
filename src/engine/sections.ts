@@ -824,9 +824,13 @@ export function buildPlan(input: PlanInput): SyncPlan {
         }
         if (resolution.choice === 'skip') continue
         if (resolution.choice === 'local') {
+          if (!canPush) {
+            warnings.push(`${name}: 当前方向不支持推送本地冲突裁决 / current direction cannot push local conflict choice`)
+            continue
+          }
           if (local !== undefined) {
-            if (canPush) actions.push(pushAction(section, id, name, local.value, 'conflict resolved locally'))
-          } else if (base !== undefined && canPush) {
+            actions.push(pushAction(section, id, name, local.value, 'conflict resolved locally'))
+          } else if (base !== undefined) {
             actions.push({
               kind: 'remove-remote-item',
               section,
@@ -838,8 +842,12 @@ export function buildPlan(input: PlanInput): SyncPlan {
           }
           continue
         }
+        if (!canPull) {
+          warnings.push(`${name}: 当前方向不支持拉取远端冲突裁决 / current direction cannot pull remote conflict choice`)
+          continue
+        }
         if (remote === undefined || remote.deleted === true) {
-          if (local !== undefined && canPull) {
+          if (local !== undefined) {
             if (section === 'plugins') {
               actions.push({
                 kind: 'remove-plugin',
@@ -850,13 +858,23 @@ export function buildPlan(input: PlanInput): SyncPlan {
                 destructive: true,
                 value: local.value,
               })
-            } else {
+            } else if (section === 'secrets') {
               warnings.push(`${name}: 远程删除无法自动应用 / a remote deletion cannot be applied automatically`)
+            } else {
+              actions.push({
+                kind: 'remove-local-item',
+                section,
+                id,
+                name,
+                detail: '冲突以远程删除为准，移除本地条目 / resolved as a remote deletion; remove the local item',
+                destructive: true,
+                value: local.value,
+              })
             }
           }
           continue
         }
-        if (canPull) actions.push(...pullActions(section, id, name, remote.value, 'conflict resolved remotely'))
+        actions.push(...pullActions(section, id, name, remote.value, 'conflict resolved remotely', { preferRemote: true }))
         continue
       }
 
@@ -1036,12 +1054,13 @@ function pullActions(
   name: string,
   value: JsonValue | null,
   detail: string,
+  options: { preferRemote?: boolean } = {},
 ): PlanAction[] {
   if (value === null) return []
   const base = { section, id, name, destructive: false, value } as const
   switch (section) {
     case 'dsh-config':
-      return [{ ...base, kind: 'write-dsh-config', detail }]
+      return [{ ...base, kind: 'write-dsh-config', detail, ...(options.preferRemote === true ? { preferRemote: true } : {}) }]
     case 'providers':
       return [{ ...base, kind: 'write-provider', detail }]
     case 'plugins': {
