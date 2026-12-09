@@ -43,6 +43,7 @@ import { createApplier, type Applier } from './apply.js'
 import { decryptSecrets, encryptSecrets } from './crypto.js'
 import {
   buildPlan,
+  comparisonValue,
   hashOf,
   localItemsFor,
   remoteItemsFor,
@@ -508,10 +509,12 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     let writeResult: { changed: boolean; revision: string | null } = { changed: false, revision }
 
     if ((pushActions.length > 0 || removals.length > 0) && plan.direction !== 'pull') {
+      const writeActions = [...pushActions, ...removals]
+      const writeTimestamp = now().toISOString()
       const sections = buildPushSections({
         prepared,
-        actions: [...pushActions, ...removals],
-        timestamp: now().toISOString(),
+        actions: writeActions,
+        timestamp: writeTimestamp,
         device: deps.device,
       })
       const snapshotDocument = createSnapshot({
@@ -520,7 +523,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
         deviceName: deps.device.name,
         operation: plan.direction === 'push' ? 'backup' : 'sync',
         sections: snapshotSections(sections),
-        createdAt: now().toISOString(),
+        createdAt: writeTimestamp,
       })
       const snapshotRelative = snapshotPath(prepared.profile, deps.device.id, snapshotDocument.createdAt)
       const extraFiles = new Map<string, Uint8Array>([[snapshotRelative, encodeSnapshot(snapshotDocument)]])
@@ -529,7 +532,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
         prepared.profile,
         deps.device.id,
       )
-      const deviceDocument = buildDeviceDocument(deps.device, prepared.snapshot, prepared.profile, now().toISOString())
+      const deviceDocument = buildDeviceDocument(deps.device, prepared.snapshot, prepared.profile, writeTimestamp)
       const change: StoreChange = {
         profile: prepared.profile,
         sections,
@@ -543,28 +546,54 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
           deviceName: deps.device.name,
           profile: prepared.profile,
           result: 'ok',
-          itemCount: String(pushActions.length + removals.length),
+          itemCount: String(writeActions.length),
         },
         signal: options.signal,
         rebuild: async fresh => {
-          
-          
           const merged: Partial<Record<SectionId, AnyRemoteSection>> = {}
           for (const section of Object.keys(sections) as SectionId[]) {
+            const sectionActions = writeActions.filter(action => action.section === section)
             const freshSection = fresh.profiles.get(prepared.profile)?.get(section)
-            const next = rebuildSection(sections[section] as AnyRemoteSection, freshSection)
-            if (next !== null) merged[section] = next
+            const next = rebuildSection({
+              profile: prepared.profile,
+              section,
+              previous: prepared.remote.get(section),
+              fresh: freshSection,
+              actions: sectionActions,
+              timestamp: writeTimestamp,
+              device: deps.device,
+            })
+            if (next === null) return null
+            merged[section] = next
           }
+          const rebuiltSnapshot = createSnapshot({
+            profile: prepared.profile,
+            deviceId: deps.device.id,
+            deviceName: deps.device.name,
+            operation: plan.direction === 'push' ? 'backup' : 'sync',
+            sections: snapshotSections(merged),
+            createdAt: writeTimestamp,
+          })
+          const rebuiltExtraFiles = new Map<string, Uint8Array>([
+            [snapshotRelative, encodeSnapshot(rebuiltSnapshot)],
+          ])
+          const rebuiltExtraDeletions = pruneSnapshotPaths(
+            [...fresh.files.keys(), snapshotRelative],
+            prepared.profile,
+            deps.device.id,
+          )
           return {
             ...change,
             sections: merged,
+            extraFiles: rebuiltExtraFiles,
+            extraDeletions: rebuiltExtraDeletions,
           }
         },
       }
       writeResult = await prepared.repository.write(change)
       revision = writeResult.revision
       pushed = writeResult.changed
-      for (const action of [...pushActions, ...removals]) {
+      for (const action of writeActions) {
         outcomes.push({
           action,
           ok: true,
@@ -581,7 +610,22 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     
     const refreshedSnapshot = await collect(prepared.config, true)
     const freshRemote = pushed ? await readFreshSections(prepared, revision) : prepared.remote
-    const nextBaseline = buildBaseline(prepared.profile, refreshedSnapshot, freshRemote, revision, now().toISOString())
+    const skippedKeys = new Set<string>()
+    for (const outcome of outcomes) {
+      if (!outcome.ok || outcome.skipped === true) {
+        skippedKeys.add(`${outcome.action.section}\u0000${outcome.action.id}`)
+      }
+    }
+    const nextBaseline = buildBaseline({
+      profile: prepared.profile,
+      config: prepared.config,
+      previous: prepared.baseline,
+      snapshot: refreshedSnapshot,
+      remote: freshRemote,
+      revision,
+      updatedAt: now().toISOString(),
+      skippedKeys,
+    })
     const state = await deps.stateStore.read()
     state.baselines[prepared.profile] = nextBaseline
     const failed = outcomes.filter(outcome => !outcome.ok)
@@ -1293,16 +1337,55 @@ function snapshotSections(
 }
 
 
-function rebuildSection(mine: AnyRemoteSection, fresh: AnyRemoteSection | undefined): AnyRemoteSection | null {
-  if (fresh === undefined) return mine
-  
-  
-  const freshItems = fresh.items as unknown as Record<string, RemoteItem<JsonValue>>
-  const mineItems = mine.items as unknown as Record<string, RemoteItem<JsonValue>>
+function sameRemoteItem(
+  section: SectionId,
+  left: RemoteItem<JsonValue> | undefined,
+  right: RemoteItem<JsonValue> | undefined,
+): boolean {
+  if (left === undefined && right === undefined) return true
+  if (left === undefined || right === undefined) return false
+  const leftDeleted = left.deleted === true
+  const rightDeleted = right.deleted === true
+  if (leftDeleted !== rightDeleted) return false
+  if (leftDeleted) return true
+  return sha256Json(comparisonValue(section, left.value)) === sha256Json(comparisonValue(section, right.value))
+}
+
+
+export function rebuildSection(input: {
+  profile: string
+  section: SectionId
+  previous: AnyRemoteSection | undefined
+  fresh: AnyRemoteSection | undefined
+  actions: readonly PlanAction[]
+  timestamp: string
+  device: DeviceInfo
+}): AnyRemoteSection | null {
+  const previousItems = (input.previous?.items ?? {}) as unknown as Record<string, RemoteItem<JsonValue>>
+  const freshItems = (input.fresh?.items ?? {}) as unknown as Record<string, RemoteItem<JsonValue>>
+  const items: Record<string, RemoteItem<JsonValue>> = { ...freshItems }
+
+  for (const action of input.actions) {
+    if (!sameRemoteItem(input.section, previousItems[action.id], freshItems[action.id])) {
+      return null
+    }
+    const tombstone = action.kind === 'remove-remote-item'
+    const value = tombstone ? (items[action.id]?.value ?? null) : (action.value ?? null)
+    items[action.id] = {
+      value: value as JsonValue,
+      ...(tombstone ? { deleted: true } : {}),
+      updatedAt: input.timestamp,
+      updatedBy: input.device.name,
+    }
+  }
+
   return {
-    ...mine,
-    revision: fresh.revision,
-    items: { ...freshItems, ...mineItems },
+    schemaVersion: SCHEMA_VERSION,
+    profile: input.profile,
+    section: input.section,
+    revision: input.fresh?.revision ?? 0,
+    updatedAt: input.timestamp,
+    items,
   } as unknown as AnyRemoteSection
 }
 
@@ -1322,36 +1405,55 @@ function buildDeviceDocument(
 }
 
 
-function buildBaseline(
-  profile: string,
-  snapshot: ProfileSnapshot,
-  remote: Map<SectionId, AnyRemoteSection>,
-  revision: string | null,
-  updatedAt: string,
-): SyncBaseline {
+export function buildBaseline(input: {
+  profile: string
+  config: SyncConfig
+  previous: Record<string, Record<string, BaselineEntry>>
+  snapshot: ProfileSnapshot
+  remote: Map<SectionId, AnyRemoteSection>
+  revision: string | null
+  updatedAt: string
+  skippedKeys?: ReadonlySet<string>
+}): SyncBaseline {
   const sections: SyncBaseline['sections'] = {}
   for (const section of SECTION_IDS) {
-    if (section === 'secrets') continue
-    const local = localItemsFor(snapshot, section)
-    const remoteItems = remoteItemsFor(remote.get(section), section)
-    const ids = new Set<string>([...local.keys(), ...remoteItems.keys()])
+    const prevEntries = input.previous[section] ?? {}
+    if (section === 'secrets') {
+      if (Object.keys(prevEntries).length > 0) sections[section] = { ...prevEntries }
+      continue
+    }
+    if (!sectionEnabled(input.config, section)) {
+      if (Object.keys(prevEntries).length > 0) sections[section] = { ...prevEntries }
+      continue
+    }
+    const excluded = new Set(input.config.excluded[section] ?? [])
+    const local = localItemsFor(input.snapshot, section)
+    const remoteItems = remoteItemsFor(input.remote.get(section), section)
+    const ids = new Set<string>([...local.keys(), ...remoteItems.keys(), ...Object.keys(prevEntries)])
     const entries: Record<string, BaselineEntry> = {}
     for (const id of ids) {
-      const localItem = local.get(id)
-      if (localItem === undefined) {
-        
-        
-        
-        
+      const prev = prevEntries[id]
+      if (excluded.has(id) || input.skippedKeys?.has(`${section}\u0000${id}`) === true) {
+        if (prev !== undefined) entries[id] = prev
         continue
       }
+      const localItem = local.get(id)
       const remoteItem = remoteItems.get(id)
-      if (remoteItem !== undefined && localItem.hash !== remoteItem.hash) continue
-      entries[id] = { hash: localItem.hash, value: localItem.value }
+      const remoteAlive = remoteItem !== undefined && !remoteItem.deleted
+      if (localItem !== undefined && remoteAlive && localItem.hash === remoteItem.hash) {
+        entries[id] = { hash: localItem.hash, value: localItem.value }
+        continue
+      }
+      if (localItem === undefined && !remoteAlive) {
+        continue
+      }
+      if (prev !== undefined) {
+        entries[id] = prev
+      }
     }
     sections[section] = entries
   }
-  return { profile, revision, updatedAt, sections }
+  return { profile: input.profile, revision: input.revision, updatedAt: input.updatedAt, sections }
 }
 
 

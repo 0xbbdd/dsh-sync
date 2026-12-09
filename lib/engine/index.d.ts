@@ -1,4 +1,4 @@
-import type { AutoSyncConfig, ConnectionTestResult, DeviceInfo, HistoryEntry, LogEntry, OperationResult, PlanAction, SectionId, StatusView, SyncBackend, SyncConfig, SyncConfigView, SyncLogger, SyncPlan } from '../types.js';
+import type { AnyRemoteSection, AutoSyncConfig, ConnectionTestResult, DeviceInfo, HistoryEntry, LogEntry, OperationResult, PlanAction, ProfileSnapshot, SectionId, StatusView, SyncBackend, SyncConfig, SyncConfigView, SyncLogger, SyncPlan, SyncBaseline, BaselineEntry } from '../types.js';
 import { hashOf, asConfigFile } from './sections.js';
 import { parseContents } from './repository.js';
 import type { CollectorServices, SnapshotCollector } from '../types.js';
@@ -180,6 +180,25 @@ export declare function isOfficialPlugin(plugin: {
 export declare function sectionEnabled(config: SyncConfig, section: SectionId): boolean;
 export declare function isLocalAction(kind: PlanAction['kind']): boolean;
 export declare function isPushAction(kind: PlanAction['kind']): boolean;
+export declare function rebuildSection(input: {
+    profile: string;
+    section: SectionId;
+    previous: AnyRemoteSection | undefined;
+    fresh: AnyRemoteSection | undefined;
+    actions: readonly PlanAction[];
+    timestamp: string;
+    device: DeviceInfo;
+}): AnyRemoteSection | null;
+export declare function buildBaseline(input: {
+    profile: string;
+    config: SyncConfig;
+    previous: Record<string, Record<string, BaselineEntry>>;
+    snapshot: ProfileSnapshot;
+    remote: Map<SectionId, AnyRemoteSection>;
+    revision: string | null;
+    updatedAt: string;
+    skippedKeys?: ReadonlySet<string>;
+}): SyncBaseline;
 export declare const ENGINE_TITLES: {
     readonly zh: "DSH 配置与插件同步";
     readonly en: "DSH Config & Plugin Sync";
