@@ -329,7 +329,10 @@ export function tryAutoMerge(
   if (localFile.kind !== remoteFile.kind) return null
 
   if (localFile.kind === 'profile-package') return mergePackageJson(localFile, remoteFile, baseFile)
-  return mergePatchFile(localFile, remoteFile, baseFile)
+  if (localFile.kind === 'home-patch' || localFile.kind === 'profile-patch') {
+    return mergePatchFile(localFile, remoteFile, baseFile)
+  }
+  return null
 }
 
 
@@ -374,16 +377,29 @@ function mergePatchFile(
     if (localMap.get(id) !== baseText) localChanged.push(id)
     if (remoteMap.get(id) !== baseText) remoteChanged.push(id)
   }
-  
-  
-  
+
+  if (base.content === '') {
+    if (localMap.size === 0 && remoteMap.size === 0) return null
+  } else {
+    if (local.content !== base.content && localChanged.length === 0) return null
+    if (remote.content !== base.content && remoteChanged.length === 0) return null
+  }
+
   const overlap = localChanged.filter(
     id => remoteChanged.includes(id) && (localMap.get(id) ?? null) !== (remoteMap.get(id) ?? null),
   )
   if (overlap.length > 0) return null
 
-  const merged = mergePatch(local.content, remote.content, { takeIds: remoteChanged })
-  if (merged.addedIds.length === 0 && merged.changedIds.length === 0) return toJson(local)
+  const remoteUpserts = remoteChanged.filter(id => remoteMap.has(id))
+  const remoteDrops = remoteChanged.filter(id => !remoteMap.has(id) && !localChanged.includes(id))
+
+  const merged = mergePatch(local.content, remote.content, {
+    takeIds: remoteUpserts,
+    dropIds: remoteDrops,
+  })
+  if (merged.addedIds.length === 0 && merged.changedIds.length === 0 && merged.removedIds.length === 0) {
+    return toJson(local)
+  }
   const record: ConfigFileRecord = {
     ...local,
     content: merged.text,
@@ -391,6 +407,48 @@ function mergePatchFile(
     sha256: sha256Text(merged.text),
   }
   return toJson(record)
+}
+
+
+function mergeObjectKeys(
+  localDoc: JsonObject,
+  remoteDoc: JsonObject,
+  baseDoc: JsonObject,
+  skipKeys: ReadonlySet<string>,
+): JsonObject | null {
+  const merged: JsonObject = { ...localDoc }
+  const keys = new Set([...Object.keys(localDoc), ...Object.keys(remoteDoc), ...Object.keys(baseDoc)])
+  for (const key of keys) {
+    if (skipKeys.has(key)) continue
+    const baseValue = baseDoc[key] ?? null
+    const localValue = localDoc[key] ?? null
+    const remoteValue = remoteDoc[key] ?? null
+    const localChanged = stableStringify(localValue) !== stableStringify(baseValue)
+    const remoteChanged = stableStringify(remoteValue) !== stableStringify(baseValue)
+    if (localChanged && remoteChanged && stableStringify(localValue) !== stableStringify(remoteValue)) return null
+    if (!remoteChanged) continue
+    if (key in remoteDoc) merged[key] = remoteDoc[key] as JsonValue
+    else delete merged[key]
+  }
+  return merged
+}
+
+
+function mergeBundlesThreeWay(
+  localBundles: readonly string[],
+  remoteBundles: readonly string[],
+  baseBundles: readonly string[],
+): string[] {
+  const bundles: string[] = []
+  for (const bundle of localBundles) {
+    const removedByRemote = baseBundles.includes(bundle) && !remoteBundles.includes(bundle)
+    if (!removedByRemote && !bundles.includes(bundle)) bundles.push(bundle)
+  }
+  for (const bundle of remoteBundles) {
+    const removedByLocal = baseBundles.includes(bundle) && !localBundles.includes(bundle)
+    if (!removedByLocal && !bundles.includes(bundle)) bundles.push(bundle)
+  }
+  return bundles
 }
 
 
@@ -404,20 +462,8 @@ function mergePackageJson(
   const baseDoc = parseJsonObject(base.content)
   if (localDoc === null || remoteDoc === null || baseDoc === null) return null
 
-  const merged: JsonObject = { ...localDoc }
-  const keys = new Set([...Object.keys(localDoc), ...Object.keys(remoteDoc), ...Object.keys(baseDoc)])
-  for (const key of keys) {
-    if (key === 'dependencies' || key === 'dsh') continue
-    const baseValue = baseDoc[key] ?? null
-    const localValue = localDoc[key] ?? null
-    const remoteValue = remoteDoc[key] ?? null
-    const localChanged = stableStringify(localValue) !== stableStringify(baseValue)
-    const remoteChanged = stableStringify(remoteValue) !== stableStringify(baseValue)
-    if (localChanged && remoteChanged && stableStringify(localValue) !== stableStringify(remoteValue)) return null
-    if (!remoteChanged) continue
-    if (key in remoteDoc) merged[key] = remoteDoc[key] as JsonValue
-    else delete merged[key]
-  }
+  const merged = mergeObjectKeys(localDoc, remoteDoc, baseDoc, new Set(['dependencies', 'dsh']))
+  if (merged === null) return null
 
   const localDeps = objectOrEmpty(localDoc.dependencies)
   const remoteDeps = objectOrEmpty(remoteDoc.dependencies)
@@ -436,27 +482,28 @@ function mergePackageJson(
   }
   merged.dependencies = dependencies
 
-  const localBundles = readBundles(localDoc)
-  const remoteBundles = readBundles(remoteDoc)
-  const baseBundles = readBundles(baseDoc)
-  const bundles = [...localBundles]
-  for (const bundle of remoteBundles) {
-    if (!bundles.includes(bundle)) bundles.push(bundle)
-  }
-  for (const bundle of baseBundles) {
-    if (remoteBundles.includes(bundle)) continue
-    
-    
-    if (localBundles.includes(bundle) && !baseBundles.includes(bundle)) continue
-    const index = bundles.indexOf(bundle)
-    if (index !== -1) bundles.splice(index, 1)
-  }
-  const dsh = objectOrEmpty(merged.dsh)
-  const profile = objectOrEmpty(dsh.profile)
-  merged.dsh = { ...dsh, profile: { ...profile, bundles: sanitizeJson(bundles) } }
+  const localDsh = objectOrEmpty(localDoc.dsh)
+  const remoteDsh = objectOrEmpty(remoteDoc.dsh)
+  const baseDsh = objectOrEmpty(baseDoc.dsh)
+  const mergedDsh = mergeObjectKeys(localDsh, remoteDsh, baseDsh, new Set(['profile']))
+  if (mergedDsh === null) return null
+
+  const localProfile = objectOrEmpty(localDsh.profile)
+  const remoteProfile = objectOrEmpty(remoteDsh.profile)
+  const baseProfile = objectOrEmpty(baseDsh.profile)
+  const mergedProfile = mergeObjectKeys(localProfile, remoteProfile, baseProfile, new Set(['bundles']))
+  if (mergedProfile === null) return null
+
+  const bundles = mergeBundlesThreeWay(readBundles(localDoc), readBundles(remoteDoc), readBundles(baseDoc))
+  merged.dsh = { ...mergedDsh, profile: { ...mergedProfile, bundles: sanitizeJson(bundles) } }
 
   const content = `${JSON.stringify(merged, null, 2)}\n`
-  return toJson({ ...local, content, size: Buffer.byteLength(content, 'utf8') })
+  return toJson({
+    ...local,
+    content,
+    size: Buffer.byteLength(content, 'utf8'),
+    sha256: sha256Text(content),
+  })
 }
 
 

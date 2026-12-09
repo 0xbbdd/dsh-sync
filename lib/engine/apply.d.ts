@@ -14,6 +14,7 @@ export interface ApplierOptions {
 }
 export interface ApplyOptions {
     base?: JsonValue;
+    preferRemote?: boolean;
 }
 export interface Applier {
     apply(action: PlanAction, options?: ApplyOptions): Promise<ActionOutcome>;
@@ -29,7 +30,9 @@ export declare function findMachineLocalEntryIds(text: string): Promise<Array<{
     id: string;
     name: string;
 }>>;
-export declare function mergePatchText(localText: string, remote: ConfigFileRecord, base: ConfigFileRecord | null): Promise<{
+export declare function mergePatchText(localText: string, remote: ConfigFileRecord, base: ConfigFileRecord | null, options?: {
+    preferRemote?: boolean;
+}): Promise<{
     text: string;
     skipped: Array<{
         id: string;
@@ -37,7 +40,9 @@ export declare function mergePatchText(localText: string, remote: ConfigFileReco
     }>;
 }>;
 export declare function isMachineLocalSpec(spec: string): boolean;
-export declare function mergePackageText(localText: string | null, remote: ConfigFileRecord, base: ConfigFileRecord | null): {
+export declare function mergePackageText(localText: string | null, remote: ConfigFileRecord, base: ConfigFileRecord | null, options?: {
+    preferRemote?: boolean;
+}): {
     text: string;
     skipped: Array<{
         name: string;

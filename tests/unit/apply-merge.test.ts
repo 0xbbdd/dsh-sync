@@ -176,4 +176,58 @@ describe('mergePatchText with insert rows', () => {
     expect(result.text).toContain('v: 3')
     expect(result.text.match(/- insert:/g)).toHaveLength(1)
   })
+
+  it('drops an entry deleted remotely while keeping untouched local file:// entries and supporting preferRemote', async () => {
+    const baseContent = '- id: a\n  name: pkg-a\n  config:\n    v: 1\n- id: b\n  name: pkg-b\n  config:\n    v: 1\n'
+    const localContent =
+      '- id: a\n  name: pkg-a\n  config:\n    v: 2\n- id: b\n  name: pkg-b\n  config:\n    v: 1\n- id: local-file\n  name: file:///tmp/local.mjs\n'
+    const remoteContent = '- id: a\n  name: pkg-a\n  config:\n    v: 3\n'
+    const base = makeConfigFile({ path: 'cordis.patch.yml', kind: 'profile-patch', content: baseContent })
+    const remote = makeConfigFile({ path: 'cordis.patch.yml', kind: 'profile-patch', content: remoteContent })
+
+    const normal = await mergePatchText(localContent, remote, base)
+    expect(normal.text).toContain('v: 2')
+    expect(normal.text).not.toContain('id: b')
+    expect(normal.text).toContain('local-file')
+
+    const forced = await mergePatchText(localContent, remote, base, { preferRemote: true })
+    expect(forced.text).toContain('v: 3')
+    expect(forced.text).not.toContain('id: b')
+    expect(forced.text).toContain('local-file')
+  })
+
+  it('propagates remote dependency and bundle deletions in mergePackageText while keeping local link specs', () => {
+    const base = makeConfigFile({
+      path: 'profiles/desktop/package.json',
+      kind: 'profile-package',
+      content: JSON.stringify({
+        name: 'dsh-profile-desktop',
+        dependencies: { kept: '1.0.0', removed: '1.0.0', 'local-dev': 'link:/Users/me/dev' },
+        dsh: { profile: { bundles: ['kept', 'removed', 'local-del'] } },
+      }),
+    })
+    const localDoc = JSON.stringify({
+      name: 'dsh-profile-desktop',
+      dependencies: { kept: '1.0.0', removed: '1.0.0', 'local-dev': 'link:/Users/me/dev' },
+      dsh: { profile: { bundles: ['kept', 'removed'] } },
+    })
+    const remote = makeConfigFile({
+      path: base.path,
+      kind: 'profile-package',
+      content: JSON.stringify({
+        name: 'dsh-profile-desktop',
+        dependencies: { kept: '1.2.0' },
+        dsh: { profile: { bundles: ['kept', 'local-del', 'added'] } },
+      }),
+    })
+    const result = mergePackageText(localDoc, remote, base)
+    const parsed = JSON.parse(result.text) as {
+      dependencies: Record<string, string>
+      dsh: { profile: { bundles: string[] } }
+    }
+    expect(parsed.dependencies.kept).toBe('1.2.0')
+    expect(parsed.dependencies.removed).toBeUndefined()
+    expect(parsed.dependencies['local-dev']).toBe('link:/Users/me/dev')
+    expect(parsed.dsh.profile.bundles).toEqual(['kept', 'added'])
+  })
 })

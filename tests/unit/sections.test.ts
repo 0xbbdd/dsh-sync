@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { buildPlan, changedFields, comparisonValue, localItemsFor, mergeItem, remoteItemsFor, tryAutoMerge } from '../../src/engine/sections.js'
 import type { AnyRemoteSection, JsonValue, SectionId } from '../../src/types.js'
 import { SCHEMA_VERSION } from '../../src/types.js'
-import { sha256Json } from '../../src/core/hash.js'
+import { sha256Json, sha256Text } from '../../src/core/hash.js'
 import { makeConfigFile, makeSnapshot } from '../helpers/snapshot.js'
 
 
@@ -220,10 +220,89 @@ describe('tryAutoMerge (patch documents)', () => {
       localFile as unknown as JsonValue,
       remoteFile as unknown as JsonValue,
       base as unknown as JsonValue,
-    ) as unknown as { content: string }
+    ) as unknown as { content: string; sha256: string }
     const parsed = JSON.parse(merged.content) as { dependencies: Record<string, string> }
     expect(parsed.dependencies.a).toBe('1.1.0')
     expect(parsed.dependencies.b).toBe('2.0.0')
+    expect(merged.sha256).toBe(sha256Text(merged.content))
+  })
+
+  it('propagates a remote entry deletion while preserving a local edit to another entry', () => {
+    const base = makeConfigFile({
+      path: 'profiles/desktop/cordis.patch.yml',
+      content: '- id: a\n  config:\n    v: 1\n- id: b\n  config:\n    v: 1\n',
+    })
+    const localFile = makeConfigFile({
+      path: base.path,
+      content: '- id: a\n  config:\n    v: 2\n- id: b\n  config:\n    v: 1\n',
+    })
+    const remoteFile = makeConfigFile({
+      path: base.path,
+      content: '- id: a\n  config:\n    v: 1\n',
+    })
+    const merged = tryAutoMerge(
+      'dsh-config',
+      localFile as unknown as JsonValue,
+      remoteFile as unknown as JsonValue,
+      base as unknown as JsonValue,
+    ) as unknown as { content: string }
+    expect(merged).not.toBeNull()
+    expect(merged.content).toContain('v: 2')
+    expect(merged.content).not.toContain('id: b')
+  })
+
+  it('refuses to auto-merge profile-cordis files or comment-only differences', () => {
+    const baseCordis = makeConfigFile({ path: 'profiles/desktop/cordis.yml', kind: 'profile-cordis', content: 'plugins:\n  a: 1\n' })
+    const localCordis = makeConfigFile({ path: baseCordis.path, kind: 'profile-cordis', content: 'plugins:\n  a: 2\n' })
+    const remoteCordis = makeConfigFile({ path: baseCordis.path, kind: 'profile-cordis', content: 'plugins:\n  a: 3\n' })
+    expect(
+      tryAutoMerge(
+        'dsh-config',
+        localCordis as unknown as JsonValue,
+        remoteCordis as unknown as JsonValue,
+        baseCordis as unknown as JsonValue,
+      ),
+    ).toBeNull()
+
+    const basePatch = makeConfigFile({ path: 'p/cordis.patch.yml', content: '# base header\n- id: a\n  config:\n    v: 1\n' })
+    const localPatch = makeConfigFile({ path: basePatch.path, content: '# local header\n- id: a\n  config:\n    v: 1\n' })
+    const remotePatch = makeConfigFile({ path: basePatch.path, content: '# remote header\n- id: a\n  config:\n    v: 1\n' })
+    expect(
+      tryAutoMerge(
+        'dsh-config',
+        localPatch as unknown as JsonValue,
+        remotePatch as unknown as JsonValue,
+        basePatch as unknown as JsonValue,
+      ),
+    ).toBeNull()
+  })
+
+  it('respects both local and remote bundle deletions when merging package.json', () => {
+    const base = makeConfigFile({
+      path: 'profiles/desktop/package.json',
+      kind: 'profile-package',
+      content: JSON.stringify({ dependencies: {}, dsh: { profile: { bundles: ['keep', 'local-del', 'remote-del'] } } }),
+    })
+    const localFile = makeConfigFile({
+      path: base.path,
+      kind: 'profile-package',
+      content: JSON.stringify({ dependencies: {}, dsh: { profile: { bundles: ['keep', 'remote-del', 'local-add'] } } }),
+    })
+    const remoteFile = makeConfigFile({
+      path: base.path,
+      kind: 'profile-package',
+      content: JSON.stringify({ dependencies: {}, dsh: { profile: { bundles: ['keep', 'local-del', 'remote-add'] } } }),
+    })
+    const merged = tryAutoMerge(
+      'dsh-config',
+      localFile as unknown as JsonValue,
+      remoteFile as unknown as JsonValue,
+      base as unknown as JsonValue,
+    ) as unknown as { content: string; sha256: string }
+    expect(merged).not.toBeNull()
+    const parsed = JSON.parse(merged.content) as { dsh: { profile: { bundles: string[] } } }
+    expect(parsed.dsh.profile.bundles).toEqual(['keep', 'local-add', 'remote-add'])
+    expect(merged.sha256).toBe(sha256Text(merged.content))
   })
 })
 

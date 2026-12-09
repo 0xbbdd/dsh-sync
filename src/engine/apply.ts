@@ -17,7 +17,7 @@ import type {
 } from '../types.js'
 import { fileURLToPath } from 'node:url'
 import { SyncError, errorMessage } from '../core/errors.js'
-import { asJsonObject, sanitizeJson } from '../core/json.js'
+import { asJsonObject, sanitizeJson, stableStringify } from '../core/json.js'
 import { isInside } from '../core/paths.js'
 import { sanitizeUrl } from '../core/redact.js'
 import { pathExists, readTextFile, removeFile, writePrivateFile } from '../core/fs.js'
@@ -49,6 +49,7 @@ export interface ApplierOptions {
 export interface ApplyOptions {
   
   base?: JsonValue
+  preferRemote?: boolean
 }
 
 
@@ -372,7 +373,9 @@ export function createApplier(options: ApplierOptions): Applier {
       const targetPath = join(options.dshHome, ...remote.path.split('/'))
       const current = (await readTextFile(targetPath)) ?? ''
       const base = asConfigFile(applyOptions.base ?? null)
-      const merged = await mergePatchText(current, remote, base)
+      const merged = await mergePatchText(current, remote, base, {
+        preferRemote: applyOptions.preferRemote === true,
+      })
       content = merged.text
       
       
@@ -405,7 +408,9 @@ export function createApplier(options: ApplierOptions): Applier {
     if (remote.kind === 'profile-package') {
       const targetPath = join(options.profileDir, 'package.json')
       const current = (await readTextFile(targetPath)) ?? null
-      const mergedPackage = mergePackageText(current, remote, asConfigFile(applyOptions.base ?? null))
+      const mergedPackage = mergePackageText(current, remote, asConfigFile(applyOptions.base ?? null), {
+        preferRemote: applyOptions.preferRemote === true,
+      })
       content = mergedPackage.text
       if (mergedPackage.skipped.length > 0) {
         logger.warn('跳过其他设备的本机路径依赖 / skipping machine-local dependency specs from another device', {
@@ -721,7 +726,9 @@ export async function mergePatchText(
   localText: string,
   remote: ConfigFileRecord,
   base: ConfigFileRecord | null,
+  options: { preferRemote?: boolean } = {},
 ): Promise<{ text: string; skipped: Array<{ id: string; name: string }> }> {
+  const preferRemote = options.preferRemote === true
   const skipped = await findMachineLocalEntryIds(remote.content)
   const skipIds = new Set(skipped.map(entry => entry.id))
   const remoteIds = new Set<string>()
@@ -731,14 +738,18 @@ export async function mergePatchText(
       if (!skipIds.has(id)) remoteIds.add(id)
     }
   }
-  if (remoteIds.size === 0) return { text: localText, skipped }
   if (base === null) {
-    
+    if (remoteIds.size === 0) return { text: localText, skipped }
     return { text: mergePatch(localText, remote.content, { takeIds: [...remoteIds] }).text, skipped }
   }
   const baseMap = patchEntryTexts(base.content)
   const localMap = patchEntryTexts(localText)
   const remoteMap = patchEntryTexts(remote.content)
+  const localFileIds = new Set(
+    scanPatchEntryNames(localText)
+      .filter(entry => entry.name.startsWith('file://'))
+      .map(entry => entry.id),
+  )
   const take: string[] = []
   for (const id of remoteIds) {
     if (skipIds.has(id)) continue
@@ -746,13 +757,20 @@ export async function mergePatchText(
     if (remoteText === undefined) continue
     const baseText = baseMap.get(id)
     const localTouched = localMap.get(id) !== baseText
-    
-    
-    if (localTouched) continue
-    if (remoteText !== baseText) take.push(id)
+    if (!preferRemote && localTouched) continue
+    if (preferRemote ? localMap.get(id) !== remoteText : remoteText !== baseText) take.push(id)
   }
-  if (take.length === 0) return { text: localText, skipped }
-  return { text: mergePatch(localText, remote.content, { takeIds: take }).text, skipped }
+  const drop: string[] = []
+  for (const [id, baseText] of baseMap) {
+    if (remoteMap.has(id)) continue
+    if (!localMap.has(id)) continue
+    if (localFileIds.has(id)) continue
+    const localTouched = localMap.get(id) !== baseText
+    if (!preferRemote && localTouched) continue
+    drop.push(id)
+  }
+  if (take.length === 0 && drop.length === 0) return { text: localText, skipped }
+  return { text: mergePatch(localText, remote.content, { takeIds: take, dropIds: drop }).text, skipped }
 }
 
 
@@ -765,7 +783,9 @@ export function mergePackageText(
   localText: string | null,
   remote: ConfigFileRecord,
   base: ConfigFileRecord | null,
+  options: { preferRemote?: boolean } = {},
 ): { text: string; skipped: Array<{ name: string; spec: string }> } {
+  const preferRemote = options.preferRemote === true
   const skipped: Array<{ name: string; spec: string }> = []
   const remoteDoc = parseObject(remote.content)
   if (remoteDoc === null) return { text: remote.content, skipped }
@@ -774,34 +794,78 @@ export function mergePackageText(
   const baseDoc = base === null ? null : parseObject(base.content)
   const merged: JsonObject = { ...localDoc }
 
-  
+  if (baseDoc !== null) {
+    const keys = new Set([...Object.keys(localDoc), ...Object.keys(remoteDoc), ...Object.keys(baseDoc)])
+    for (const key of keys) {
+      if (key === 'dependencies' || key === 'dsh') continue
+      const baseValue = baseDoc[key] ?? null
+      const localValue = localDoc[key] ?? null
+      const remoteValue = remoteDoc[key] ?? null
+      const localChanged = stableStringify(localValue) !== stableStringify(baseValue)
+      const remoteChanged = stableStringify(remoteValue) !== stableStringify(baseValue)
+      if (!preferRemote && localChanged) continue
+      if (!preferRemote && !remoteChanged) continue
+      if (preferRemote && stableStringify(localValue) === stableStringify(remoteValue)) continue
+      if (key in remoteDoc) merged[key] = remoteDoc[key] as JsonValue
+      else delete merged[key]
+    }
+  }
+
   const localDeps = asJsonObject(localDoc.dependencies ?? null) ?? {}
   const remoteDeps = asJsonObject(remoteDoc.dependencies ?? null) ?? {}
   const baseDeps = baseDoc === null ? null : asJsonObject(baseDoc.dependencies ?? null) ?? {}
   const deps: JsonObject = { ...localDeps }
   for (const [name, spec] of Object.entries(remoteDeps)) {
     if (typeof spec === 'string' && isMachineLocalSpec(spec)) {
-      
-      
-      
       skipped.push({ name, spec })
       continue
     }
     const baseSpec = baseDeps === null ? undefined : baseDeps[name]
     const localSpec = localDeps[name]
-    if (baseDeps !== null && localSpec !== baseSpec && localSpec !== undefined) continue
+    if (baseDeps !== null && !preferRemote && localSpec !== baseSpec && localSpec !== undefined) continue
     if (localSpec === spec) continue
-    if (baseDeps !== null && spec === baseSpec) continue
+    if (baseDeps !== null && !preferRemote && spec === baseSpec) continue
     deps[name] = spec
+  }
+  if (baseDeps !== null) {
+    for (const [name, baseSpec] of Object.entries(baseDeps)) {
+      if (name in remoteDeps) continue
+      if (!(name in localDeps)) continue
+      const localSpec = localDeps[name]
+      if (typeof localSpec === 'string' && isMachineLocalSpec(localSpec)) continue
+      if (!preferRemote && localSpec !== baseSpec) continue
+      delete deps[name]
+    }
   }
   merged.dependencies = deps
 
-  
   const localBundles = readBundles(localDoc)
   const remoteBundles = readBundles(remoteDoc)
-  const bundles = [...localBundles]
-  for (const bundle of remoteBundles) {
-    if (!bundles.includes(bundle)) bundles.push(bundle)
+  const baseBundles = baseDoc === null ? null : readBundles(baseDoc)
+  const bundles: string[] = []
+  if (baseBundles === null) {
+    for (const bundle of localBundles) {
+      if (!bundles.includes(bundle)) bundles.push(bundle)
+    }
+    for (const bundle of remoteBundles) {
+      if (!bundles.includes(bundle)) bundles.push(bundle)
+    }
+  } else if (preferRemote) {
+    for (const bundle of remoteBundles) {
+      if (!bundles.includes(bundle)) bundles.push(bundle)
+    }
+    for (const bundle of localBundles) {
+      if (!baseBundles.includes(bundle) && !bundles.includes(bundle)) bundles.push(bundle)
+    }
+  } else {
+    for (const bundle of localBundles) {
+      const removedByRemote = baseBundles.includes(bundle) && !remoteBundles.includes(bundle)
+      if (!removedByRemote && !bundles.includes(bundle)) bundles.push(bundle)
+    }
+    for (const bundle of remoteBundles) {
+      const removedByLocal = baseBundles.includes(bundle) && !localBundles.includes(bundle)
+      if (!removedByLocal && !bundles.includes(bundle)) bundles.push(bundle)
+    }
   }
   const dsh = asJsonObject(merged.dsh ?? null) ?? {}
   const profile = asJsonObject(dsh.profile ?? null) ?? {}
