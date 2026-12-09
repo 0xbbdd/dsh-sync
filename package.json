@@ -89,10 +89,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/alfredhuang211/dsh-configandplugin-sync.git"
+    "url": "git+https://github.com/0xbbdd/dsh-sync.git"
   },
-  "homepage": "https://github.com/alfredhuang211/dsh-configandplugin-sync#readme",
+  "homepage": "https://github.com/0xbbdd/dsh-sync#readme",
   "bugs": {
-    "url": "https://github.com/alfredhuang211/dsh-configandplugin-sync/issues"
+    "url": "https://github.com/0xbbdd/dsh-sync/issues"
   }
 }
