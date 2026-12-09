@@ -198,6 +198,7 @@ export declare function buildBaseline(input: {
     revision: string | null;
     updatedAt: string;
     skippedKeys?: ReadonlySet<string>;
+    secretsBaselineHash?: string | null | undefined;
 }): SyncBaseline;
 export declare const ENGINE_TITLES: {
     readonly zh: "DSH 配置与插件同步";

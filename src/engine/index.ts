@@ -49,6 +49,7 @@ import {
   remoteItemsFor,
   asConfigFile,
   toJson,
+  type SecretsSyncState,
 } from './sections.js'
 import {
   createRepository,
@@ -118,6 +119,7 @@ interface Prepared {
   baseline: Record<string, Record<string, BaselineEntry>>
   snapshot: ProfileSnapshot
   secretsEnvelope: SecretsEnvelope | null
+  secretsState: SecretsSyncState | null
   secretsWarning: string | null
 }
 
@@ -235,7 +237,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
 
   let snapshotCache: { snapshot: ProfileSnapshot; at: number } | null = null
   let storeCache: { contents: StoreContents; at: number } | null = null
-  let secretsCache: { key: string; payloadHash: string } | null = null
+  let secretsCache: { key: string; digest: SecretsPayloadDigest } | null = null
   let runningOperation: string | null = null
 
   const collect = async (config: SyncConfig, force = false): Promise<ProfileSnapshot> => {
@@ -325,17 +327,33 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
   }
 
   
+  const readRemoteSecretsDigest = async (
+    envelope: SecretsEnvelope,
+    passphrase: string,
+  ): Promise<SecretsPayloadDigest> => {
+    const envelopeHash = sha256Json(toJson(envelope))
+    const cacheKey = `${envelopeHash}\u0000${passphrase}`
+    if (secretsCache?.key === cacheKey) return secretsCache.digest
+    const remotePayload = await decryptSecrets(envelope, { passphrase })
+    const digest = digestSecretsPayload(remotePayload)
+    secretsCache = { key: cacheKey, digest }
+    return digest
+  }
+
+
   const prepareSecrets = async (
     config: SyncConfig,
     remote: Map<SectionId, AnyRemoteSection>,
+    baseline: Record<string, Record<string, BaselineEntry>>,
     snapshot: ProfileSnapshot,
     direction: 'push' | 'pull' | 'two-way',
-  ): Promise<{ envelope: SecretsEnvelope | null; warning: string | null }> => {
-    if (!config.scopes.secrets) return { envelope: null, warning: null }
+  ): Promise<{ envelope: SecretsEnvelope | null; state: SecretsSyncState | null; warning: string | null }> => {
+    if (!config.scopes.secrets) return { envelope: null, state: null, warning: null }
     const passphrase = (await resolvePassphrase(config)).value
     if (passphrase === '') {
       return {
         envelope: null,
+        state: null,
         warning: `密钥同步已启用，但既没有环境变量 ${config.passphraseEnvVar || '(未设置)'}，也没有本机口令文件 / secrets sync is on but no passphrase is available from the environment variable or the local passphrase file`,
       }
     }
@@ -343,51 +361,71 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
       config,
       snapshot.providers.map(provider => provider.apiKeyEnv ?? '').filter(name => name !== ''),
     )
-    if (payload === null) return { envelope: null, warning: '本机密钥无法读取 / local secrets are unreadable' }
-    const hasLocal = payload.refs.length > 0 || payload.records.length > 0
+    if (payload === null) {
+      return { envelope: null, state: null, warning: '本机密钥无法读取 / local secrets are unreadable' }
+    }
+    const localDigest = digestSecretsPayload(payload)
+    const hasLocal = localDigest.summary.refCount > 0 || localDigest.summary.recordCount > 0
     const remoteEntry = remote.get('secrets')?.items['secrets'] as unknown as
       | RemoteItem<SecretsEnvelope>
       | undefined
     const remotePresent = remoteEntry !== undefined && remoteEntry.deleted !== true
+    const baseHash = baseline.secrets?.secrets?.hash
 
-    
-    if (direction === 'pull') return { envelope: null, warning: null }
-
+    let remoteDigest: SecretsPayloadDigest | null = null
     if (remotePresent) {
-      const envelopeHash = sha256Json(toJson(remoteEntry.value))
-      const cacheKey = `${envelopeHash}\u0000${passphrase}`
       try {
-        let remotePayloadHash: string
-        if (secretsCache?.key === cacheKey) {
-          remotePayloadHash = secretsCache.payloadHash
-        } else {
-          const remotePayload = await decryptSecrets(remoteEntry.value, { passphrase })
-          remotePayloadHash = sha256Json(toJson(remotePayload))
-          secretsCache = { key: cacheKey, payloadHash: remotePayloadHash }
-        }
-        if (remotePayloadHash === sha256Json(toJson(payload))) {
-          return { envelope: remoteEntry.value, warning: null }
-        }
+        remoteDigest = await readRemoteSecretsDigest(remoteEntry.value, passphrase)
       } catch (error) {
-        
-        
         return {
           envelope: null,
-          warning: `无法用当前口令解开远程密钥包，本次不推送密钥 / cannot decrypt the remote secret envelope with this passphrase; secrets are not pushed: ${errorMessage(error)}`,
+          state: {
+            hasLocal,
+            localHash: hasLocal ? localDigest.hash : null,
+            localSummary: hasLocal ? localDigest.summary : null,
+            remoteHash: null,
+            remoteSummary: null,
+            remoteDecryptFailed: true,
+            localEnvelope: null,
+          },
+          warning: `无法用当前口令解开远程密钥包，本次不同步密钥 / cannot decrypt the remote secret envelope with this passphrase; secrets are skipped: ${errorMessage(error)}`,
         }
       }
-      if (direction === 'two-way') {
-        
-        
-        return { envelope: null, warning: null }
-      }
-      if (!hasLocal) return { envelope: null, warning: null }
-    } else if (!hasLocal) {
-      return { envelope: null, warning: null }
     }
 
-    const envelope = await encryptSecrets(payload, { passphrase, deviceId: deps.device.id, now })
-    return { envelope, warning: null }
+    const sameAsRemote = hasLocal && remoteDigest !== null && localDigest.hash === remoteDigest.hash
+    const onlyRemoteChanged =
+      baseHash !== undefined &&
+      hasLocal &&
+      remoteDigest !== null &&
+      localDigest.hash === baseHash &&
+      remoteDigest.hash !== baseHash
+
+    let envelope: SecretsEnvelope | null = null
+    if (sameAsRemote && remotePresent) {
+      envelope = remoteEntry.value
+    } else if (direction !== 'pull' && hasLocal && !onlyRemoteChanged) {
+      envelope = await encryptSecrets(payload, { passphrase, deviceId: deps.device.id, now })
+    }
+
+    const changedKeys =
+      hasLocal && remoteDigest !== null && !sameAsRemote
+        ? diffSecretKeys(localDigest, remoteDigest)
+        : []
+
+    return {
+      envelope,
+      state: {
+        hasLocal,
+        localHash: hasLocal ? localDigest.hash : null,
+        localSummary: hasLocal ? localDigest.summary : null,
+        remoteHash: remoteDigest?.hash ?? null,
+        remoteSummary: remoteDigest?.summary ?? null,
+        changedKeys,
+        localEnvelope: envelope,
+      },
+      warning: null,
+    }
   }
 
   const prepare = async (
@@ -401,7 +439,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     const remote = contents.profiles.get(profile) ?? new Map<SectionId, AnyRemoteSection>()
     const baseline = state.baselines[profile]?.sections ?? {}
     const snapshot = await collect(config, options.refresh === true)
-    const secrets = await prepareSecrets(config, remote, snapshot, direction)
+    const secrets = await prepareSecrets(config, remote, baseline, snapshot, direction)
     return {
       config,
       state,
@@ -412,6 +450,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
       baseline,
       snapshot,
       secretsEnvelope: secrets.envelope,
+      secretsState: secrets.state,
       secretsWarning: secrets.warning,
     }
   }
@@ -434,6 +473,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
       excluded: prepared.config.excluded,
       resolutions: resolutions ?? [],
       secretsEnvelope: prepared.secretsEnvelope,
+      secretsState: prepared.secretsState,
       now,
     })
     if (prepared.secretsWarning !== null) plan.warnings.push(prepared.secretsWarning)
@@ -616,6 +656,31 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
         skippedKeys.add(`${outcome.action.section}\u0000${outcome.action.id}`)
       }
     }
+    let secretsBaselineHash: string | null | undefined = undefined
+    if (prepared.config.scopes.secrets && passphrase !== '' && !skippedKeys.has('secrets\u0000secrets')) {
+      const refreshedSecrets = await readLocalSecrets(
+        prepared.config,
+        refreshedSnapshot.providers.map(provider => provider.apiKeyEnv ?? '').filter(name => name !== ''),
+      )
+      const remoteSecretEntry = freshRemote.get('secrets')?.items['secrets'] as unknown as
+        | RemoteItem<SecretsEnvelope>
+        | undefined
+      const remoteSecretPresent = remoteSecretEntry !== undefined && remoteSecretEntry.deleted !== true
+      if (refreshedSecrets !== null) {
+        const localDigest = digestSecretsPayload(refreshedSecrets)
+        const hasLocal = localDigest.summary.refCount > 0 || localDigest.summary.recordCount > 0
+        if (!hasLocal && !remoteSecretPresent) {
+          secretsBaselineHash = null
+        } else if (hasLocal && remoteSecretPresent) {
+          try {
+            const remoteDigest = await readRemoteSecretsDigest(remoteSecretEntry.value, passphrase)
+            if (localDigest.hash === remoteDigest.hash) secretsBaselineHash = localDigest.hash
+          } catch {
+            // Keep existing secrets baseline if remote envelope cannot be decrypted.
+          }
+        }
+      }
+    }
     const nextBaseline = buildBaseline({
       profile: prepared.profile,
       config: prepared.config,
@@ -625,6 +690,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
       revision,
       updatedAt: now().toISOString(),
       skippedKeys,
+      secretsBaselineHash,
     })
     const state = await deps.stateStore.read()
     state.baselines[prepared.profile] = nextBaseline
@@ -804,7 +870,12 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
 
   const buildSectionStatus = (section: SectionId, prepared: Prepared, plan: SyncPlan): SectionStatus => {
     const enabled = sectionEnabled(prepared.config, section)
-    const localItems = section === 'secrets' ? new Map() : localItemsFor(prepared.snapshot, section)
+    const localCount =
+      section === 'secrets'
+        ? prepared.secretsState?.hasLocal === true
+          ? 1
+          : 0
+        : localItemsFor(prepared.snapshot, section).size
     const remoteItems = remoteItemsFor(prepared.remote.get(section), section)
     const diffs = plan.diffs.filter(diff => diff.section === section)
     const conflicts = plan.conflicts.filter(conflict => conflict.section === section)
@@ -812,7 +883,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     return {
       section,
       enabled,
-      localCount: localItems.size,
+      localCount,
       remoteCount: [...remoteItems.values()].filter(item => !item.deleted).length,
       changedCount: diffs.length,
       conflictCount: conflicts.length,
@@ -1095,6 +1166,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
         baseline: state.baselines[profile]?.sections ?? {},
         snapshot,
         secretsEnvelope: null,
+        secretsState: null,
         secretsWarning: null,
       }
       const result = await execute(prepared, plan, { ...options, confirmDestructive: options.confirmDestructive })
@@ -1414,11 +1486,19 @@ export function buildBaseline(input: {
   revision: string | null
   updatedAt: string
   skippedKeys?: ReadonlySet<string>
+  secretsBaselineHash?: string | null | undefined
 }): SyncBaseline {
   const sections: SyncBaseline['sections'] = {}
   for (const section of SECTION_IDS) {
     const prevEntries = input.previous[section] ?? {}
     if (section === 'secrets') {
+      if (input.secretsBaselineHash === null) {
+        continue
+      }
+      if (typeof input.secretsBaselineHash === 'string' && input.secretsBaselineHash !== '') {
+        sections[section] = { secrets: { hash: input.secretsBaselineHash, value: null } }
+        continue
+      }
       if (Object.keys(prevEntries).length > 0) sections[section] = { ...prevEntries }
       continue
     }
@@ -1491,6 +1571,53 @@ function mergeRawConfig(current: SyncConfig, input: unknown): SyncConfig {
     deviceName: typeof raw.deviceName === 'string' ? raw.deviceName : current.deviceName,
   }
   return merged
+}
+
+
+interface SecretsPayloadDigest {
+  hash: string
+  summary: { refCount: number; recordCount: number }
+  refHashes: Record<string, string>
+  recordHashes: Record<string, string>
+}
+
+
+function digestSecretsPayload(payload: SecretsPayload): SecretsPayloadDigest {
+  const storedValues: Record<string, string> = {}
+  const refHashes: Record<string, string> = {}
+  for (const [name, value] of Object.entries(payload.values ?? {})) {
+    if (typeof value !== 'string' || value === '') continue
+    storedValues[name] = value
+    refHashes[name] = sha256Json(value)
+  }
+  const records = [...(payload.records ?? [])].sort((left, right) =>
+    left.key < right.key ? -1 : left.key > right.key ? 1 : 0,
+  )
+  const recordHashes: Record<string, string> = {}
+  for (const record of records) {
+    recordHashes[record.key] = sha256Json(toJson(record))
+  }
+  return {
+    hash: sha256Json(toJson({ values: storedValues, records })),
+    summary: {
+      refCount: Object.keys(storedValues).length,
+      recordCount: records.length,
+    },
+    refHashes,
+    recordHashes,
+  }
+}
+
+
+function diffSecretKeys(left: SecretsPayloadDigest, right: SecretsPayloadDigest): string[] {
+  const out: string[] = []
+  for (const name of new Set([...Object.keys(left.refHashes), ...Object.keys(right.refHashes)])) {
+    if (left.refHashes[name] !== right.refHashes[name]) out.push(`refs.${name}`)
+  }
+  for (const key of new Set([...Object.keys(left.recordHashes), ...Object.keys(right.recordHashes)])) {
+    if (left.recordHashes[key] !== right.recordHashes[key]) out.push(`records.${key}`)
+  }
+  return out.sort().slice(0, 20)
 }
 
 

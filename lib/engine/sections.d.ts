@@ -40,6 +40,20 @@ export declare function tryAutoMerge(section: SectionId, local: JsonValue, remot
 export declare function tryAutoMergeWithoutBase(section: SectionId, local: JsonValue, remote: JsonValue): JsonValue | null;
 export declare function asConfigFile(value: JsonValue): ConfigFileRecord | null;
 export declare function hashOf(value: JsonValue): string;
+export interface SecretsSummary {
+    refCount: number;
+    recordCount: number;
+}
+export interface SecretsSyncState {
+    hasLocal: boolean;
+    localHash: string | null;
+    localSummary: SecretsSummary | null;
+    remoteHash: string | null;
+    remoteSummary: SecretsSummary | null;
+    remoteDecryptFailed?: boolean;
+    changedKeys?: string[];
+    localEnvelope: SecretsEnvelope | null;
+}
 export interface PlanInput {
     direction: 'push' | 'pull' | 'two-way';
     profile: string;
@@ -50,6 +64,7 @@ export interface PlanInput {
     excluded: Record<SectionId, string[]>;
     resolutions: ConflictResolution[];
     secretsEnvelope?: SecretsEnvelope | null;
+    secretsState?: SecretsSyncState | null;
     now?: () => Date;
 }
 export declare function buildPlan(input: PlanInput): SyncPlan;

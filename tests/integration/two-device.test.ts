@@ -363,6 +363,77 @@ describe('two-device synchronization', () => {
     expect(credentialsB).toContain('tf-secret-value')
   })
 
+  it('pushes one-sided secret edits in two-way sync and detects concurrent secret conflicts without leaking values', async () => {
+    const backend = createMemoryBackend()
+    const dshA = await createFakeDsh({ profile: 'desktop', profilePatch: PATCH_B, credentials: CREDENTIALS_A })
+    const dshB = await createFakeDsh({ profile: 'desktop', profilePatch: PATCH_B })
+    cleanups.push(() => dshA.cleanup(), () => dshB.cleanup())
+
+    const passphrase = 'two-way-secrets-passphrase'
+    const a = await makeEngine({ dsh: dshA, manager: createRecordingManager([]), backend, passphrase, secrets: true })
+    const b = await makeEngine({ dsh: dshB, manager: createRecordingManager([]), backend, passphrase, secrets: true })
+
+    await a.engine.sync({})
+    await b.engine.sync({})
+
+    const stateA = await a.state.read()
+    expect(JSON.stringify(stateA)).not.toContain('tf-secret-value')
+    expect(stateA.baselines.desktop?.sections.secrets?.secrets?.hash).toMatch(/^[0-9a-f]{64}$/)
+    expect(stateA.baselines.desktop?.sections.secrets?.secrets?.value).toBeNull()
+
+    await dshA.write(
+      '.credentials.yaml',
+      `version: 1\nrefs:\n  TFLOW_API_KEY: tf-secret-v2\n  EXTRA_KEY: extra-secret\nrecords:\n  demo/default:\n    kind: grant\n    payload:\n      token: grant-token\n`,
+    )
+    a.engine.invalidate()
+    const pushSync = await a.engine.sync({ refresh: true })
+    expect(pushSync.ok).toBe(true)
+    expect(pushSync.pushed).toBe(true)
+    expect((await dshA.read('.credentials.yaml')) ?? '').toContain('tf-secret-v2')
+
+    b.engine.invalidate()
+    const pullSync = await b.engine.sync({ refresh: true })
+    expect(pullSync.ok).toBe(true)
+    const credentialsB = (await dshB.read('.credentials.yaml')) ?? ''
+    expect(credentialsB).toContain('tf-secret-v2')
+    expect(credentialsB).toContain('extra-secret')
+
+    const cleanCheck = await b.engine.previewSync({ refresh: true })
+    expect(cleanCheck.plan.actions).toHaveLength(0)
+    expect(cleanCheck.plan.conflicts).toHaveLength(0)
+
+    await dshA.write(
+      '.credentials.yaml',
+      `version: 1\nrefs:\n  TFLOW_API_KEY: secret-from-A\n  EXTRA_KEY: extra-secret\nrecords:\n  demo/default:\n    kind: grant\n    payload:\n      token: grant-token\n`,
+    )
+    await dshB.write(
+      '.credentials.yaml',
+      `version: 1\nrefs:\n  TFLOW_API_KEY: secret-from-B\n  EXTRA_KEY: extra-secret\nrecords:\n  demo/default:\n    kind: grant\n    payload:\n      token: grant-token\n`,
+    )
+    a.engine.invalidate()
+    b.engine.invalidate()
+    await a.engine.sync({ refresh: true })
+
+    const conflictPreview = await b.engine.previewSync({ refresh: true })
+    const secretConflict = conflictPreview.plan.conflicts.find(conflict => conflict.section === 'secrets')
+    expect(secretConflict).toBeDefined()
+    expect(secretConflict?.fields).toContain('refs.TFLOW_API_KEY')
+    expect(JSON.stringify(secretConflict)).not.toContain('secret-from-A')
+    expect(JSON.stringify(secretConflict)).not.toContain('secret-from-B')
+    await expect(b.engine.sync({ refresh: true })).rejects.toMatchObject({ code: 'conflict-present' })
+
+    const resolved = await b.engine.sync({
+      refresh: true,
+      resolutions: [{ section: 'secrets', id: 'secrets', choice: 'local' }],
+    })
+    expect(resolved.ok).toBe(true)
+    expect(resolved.pushed).toBe(true)
+
+    a.engine.invalidate()
+    await a.engine.sync({ refresh: true })
+    expect((await dshA.read('.credentials.yaml')) ?? '').toContain('secret-from-B')
+  })
+
   it('refuses to execute a plan that still has an unresolved conflict', async () => {
     const backend = createMemoryBackend()
     const dshA = await createFakeDsh({ profile: 'desktop', profilePatch: PATCH_A, entries: [

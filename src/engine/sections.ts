@@ -502,6 +502,24 @@ export function hashOf(value: JsonValue): string {
 
 
 
+export interface SecretsSummary {
+  refCount: number
+  recordCount: number
+}
+
+
+export interface SecretsSyncState {
+  hasLocal: boolean
+  localHash: string | null
+  localSummary: SecretsSummary | null
+  remoteHash: string | null
+  remoteSummary: SecretsSummary | null
+  remoteDecryptFailed?: boolean
+  changedKeys?: string[]
+  localEnvelope: SecretsEnvelope | null
+}
+
+
 export interface PlanInput {
   direction: 'push' | 'pull' | 'two-way'
   profile: string
@@ -518,6 +536,7 @@ export interface PlanInput {
   resolutions: ConflictResolution[]
   
   secretsEnvelope?: SecretsEnvelope | null
+  secretsState?: SecretsSyncState | null
   now?: () => Date
 }
 
@@ -548,13 +567,151 @@ export function buildPlan(input: PlanInput): SyncPlan {
     remoteItemCount += [...remoteItems.values()].filter(item => !item.deleted).length
 
     if (section === 'secrets' && input.enabled.secrets) {
-      
-      
-      
-      
-      const localEnvelope = input.secretsEnvelope ?? null
       const remoteEntry = remoteItems.get('secrets')
       const remotePresent = remoteEntry !== undefined && remoteEntry.deleted !== true
+      const state = input.secretsState ?? null
+      if (state !== null) {
+        if (state.remoteDecryptFailed === true) continue
+        const baseHash = baseline.get('secrets')?.hash
+        const localHash = state.localHash
+        const remoteHash = state.remoteHash
+        const localEnvelope = state.localEnvelope
+        const fields = state.changedKeys ?? []
+        const resolution = resolutionMap.get('secrets\u0000secrets')
+
+        if (!state.hasLocal && !remotePresent) continue
+        if (state.hasLocal && !remotePresent) {
+          diffs.push({ section, id: 'secrets', name: 'secrets', kind: 'local-only', fields, destructive: false })
+          if (canPush && localEnvelope !== null) {
+            actions.push({
+              kind: 'push-secret',
+              section,
+              id: 'secrets',
+              name: 'secrets',
+              detail: '加密后的密钥包 / encrypted secret envelope',
+              destructive: false,
+              value: toJson(localEnvelope),
+            })
+          } else if (!canPush) {
+            warnings.push('secrets: 仅本地修改，未推送 / local-only change, not pushed')
+          }
+          continue
+        }
+        if (!state.hasLocal && remotePresent) {
+          diffs.push({ section, id: 'secrets', name: 'secrets', kind: 'remote-only', fields, destructive: false })
+          if (canPull) {
+            actions.push({
+              kind: 'write-secret',
+              section,
+              id: 'secrets',
+              name: 'secrets',
+              detail: '从存储恢复加密密钥包 / restore the encrypted secret envelope',
+              destructive: false,
+              value: remoteEntry?.value ?? null,
+            })
+          } else {
+            warnings.push('secrets: 仅远端修改，未拉取 / remote-only change, not pulled')
+          }
+          continue
+        }
+
+        if (localHash !== null && remoteHash !== null && localHash === remoteHash) {
+          continue
+        }
+
+        const localChanged = baseHash === undefined || localHash !== baseHash
+        const remoteChanged = baseHash === undefined || remoteHash !== baseHash
+
+        if (baseHash !== undefined && localChanged && !remoteChanged) {
+          diffs.push({ section, id: 'secrets', name: 'secrets', kind: 'changed', fields, destructive: false })
+          if (canPush && localEnvelope !== null) {
+            actions.push({
+              kind: 'push-secret',
+              section,
+              id: 'secrets',
+              name: 'secrets',
+              detail: '加密后的密钥包 / encrypted secret envelope',
+              destructive: false,
+              value: toJson(localEnvelope),
+            })
+          } else if (!canPush) {
+            warnings.push('secrets: 仅本地修改，未推送 / local-only change, not pushed')
+          }
+          continue
+        }
+
+        if (baseHash !== undefined && !localChanged && remoteChanged) {
+          diffs.push({ section, id: 'secrets', name: 'secrets', kind: 'changed', fields, destructive: false })
+          if (canPull) {
+            actions.push({
+              kind: 'write-secret',
+              section,
+              id: 'secrets',
+              name: 'secrets',
+              detail: '从存储恢复加密密钥包 / restore the encrypted secret envelope',
+              destructive: false,
+              value: remoteEntry?.value ?? null,
+            })
+          } else {
+            warnings.push('secrets: 仅远端修改，未拉取 / remote-only change, not pulled')
+          }
+          continue
+        }
+
+        const conflict: ConflictInfo = {
+          section,
+          id: 'secrets',
+          name: 'secrets',
+          reason:
+            baseHash === undefined
+              ? '两端密钥内容不同，且没有共同基线 / both sides have different secrets and no shared baseline exists'
+              : '两端都修改了密钥包 / both sides modified the secret envelope',
+          fields,
+          local: state.localSummary === null ? null : toJson(state.localSummary),
+          remote: state.remoteSummary === null ? null : toJson(state.remoteSummary),
+          base: baseHash === undefined ? null : toJson({ synced: true }),
+          remoteDevice: remoteEntry?.updatedBy,
+          remoteUpdatedAt: remoteEntry?.updatedAt,
+        }
+        diffs.push({ section, id: 'secrets', name: 'secrets', kind: 'changed', fields, destructive: false, conflict })
+        if (resolution === undefined) {
+          conflicts.push(conflict)
+          continue
+        }
+        if (resolution.choice === 'skip') continue
+        if (resolution.choice === 'local') {
+          if (canPush && localEnvelope !== null) {
+            actions.push({
+              kind: 'push-secret',
+              section,
+              id: 'secrets',
+              name: 'secrets',
+              detail: '加密后的密钥包（以本地为准）/ encrypted secret envelope (resolved locally)',
+              destructive: false,
+              value: toJson(localEnvelope),
+            })
+          } else if (!canPush) {
+            warnings.push('secrets: 当前方向不支持推送本地冲突裁决 / current direction cannot push local conflict choice')
+          }
+          continue
+        }
+        if (canPull) {
+          actions.push({
+            kind: 'write-secret',
+            section,
+            id: 'secrets',
+            name: 'secrets',
+            detail: '从存储恢复加密密钥包（以远端为准）/ restore the encrypted secret envelope (resolved remotely)',
+            destructive: false,
+            value: remoteEntry?.value ?? null,
+          })
+        } else {
+          warnings.push('secrets: 当前方向不支持拉取远端冲突裁决 / current direction cannot pull remote conflict choice')
+        }
+        continue
+      }
+
+      const localEnvelope = input.secretsEnvelope ?? null
       if (localEnvelope !== null && canPush) {
         const same = remoteEntry !== undefined && remoteEntry.hash === sha256Json(toJson(localEnvelope))
         if (!same) {
@@ -781,6 +938,13 @@ export function buildPlan(input: PlanInput): SyncPlan {
 
 function secretLocalItems(input: PlanInput): Map<string, LocalItem> {
   const items = new Map<string, LocalItem>()
+  if (input.secretsState !== undefined && input.secretsState !== null) {
+    if (!input.secretsState.hasLocal) return items
+    const hash = input.secretsState.localHash ?? ''
+    const value = toJson(input.secretsState.localSummary ?? { refCount: 0, recordCount: 0 })
+    items.set('secrets', { id: 'secrets', name: 'secrets', value, hash })
+    return items
+  }
   const envelope = input.secretsEnvelope ?? null
   if (envelope === null) return items
   const value = toJson(envelope)
