@@ -69,7 +69,7 @@ dsh plugin --profile desktop add @alfredhuang211/dsh-configandplugin-sync
 也可以从 GitHub 装，但要带上已构建的 `lib/`（本仓库提交了它）：
 
 ```bash
-dsh plugin --profile desktop add github:alfredhuang211/dsh-configandplugin-sync#<commit>
+dsh plugin --profile desktop add github:0xbbdd/dsh-sync#<commit>
 ```
 
 ### 从源码构建（仅开发时）
@@ -239,11 +239,11 @@ client/src/           Web 设置页（React，注入 settings.section）
 
 ## 发布与命名约定
 
-- **GitHub 仓库**：`alfredhuang211/<包名>`，分支 `main`（例如 `dsh-ssh-hosts`、`dsh-webdav-sync`）。
+- **GitHub 仓库**：`0xbbdd/dsh-sync`，分支 `main`。
 - **npm 包名**：统一带 scope —— `@alfredhuang211/<包名>`，避免与社区同名包冲突（例如 npm 上 `dsh-webdav-sync` 已属于 `GaoHu1997/dsh-webdav`）。
   - 公开分发：`npm publish --access public`（或在 `package.json` 设 `"publishConfig": { "access": "public" }`）；
   - 仅内部使用：保持默认私有可见性，用 `npm publish`。
-- 发布后，插件清单里的 `installSpec` 会自然变成 `@alfredhuang211/<包名>@<版本>`，其他设备可直接从 registry 还原；未发布时用 `github:alfredhuang211/<仓库>#<commit>`。
+- 发布后，插件清单里的 `installSpec` 会自然变成 `@alfredhuang211/<包名>@<版本>`，其他设备可直接从 registry 还原；未发布时用 `github:0xbbdd/dsh-sync#<commit>`。
 - `link:` 安装但实为 **GitHub 干净检出**的插件会被自动识别成可还原规格；monorepo 内的包使用 `github:owner/repo#<commit>&path:/<子目录>`（pnpm 的子目录选择器）。
 
 ## 已知限制

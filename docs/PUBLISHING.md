@@ -1,6 +1,6 @@
 # Publishing
 
-This plugin is distributed twice: from Git (`github:alfredhuang211/dsh-configandplugin-sync#<commit>`)
+This plugin is distributed twice: from Git (`github:0xbbdd/dsh-sync#<commit>`)
 and, from `0.2.0` on, from npm as `@alfredhuang211/dsh-configandplugin-sync`.
 
 ## Naming rule

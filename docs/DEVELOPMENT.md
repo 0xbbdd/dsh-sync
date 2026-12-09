@@ -174,8 +174,8 @@ The trusted publisher is registered on npmjs.com, per package:
 | Field | Value |
 |---|---|
 | Publisher | GitHub Actions |
-| Organization or user | `alfredhuang211` |
-| Repository | this repository's name |
+| Organization or user | `0xbbdd` |
+| Repository | `dsh-sync` |
 | Workflow filename | `publish.yml` (filename only, case-sensitive, with `.yml`) |
 | Environment name | empty |
 | Allowed actions | **must include "Allow npm publish"** |

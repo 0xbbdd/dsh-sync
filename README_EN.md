@@ -69,7 +69,7 @@ That installs into the current profile's `node_modules` and applies to the whole
 From GitHub also works, and needs the committed `lib/` (this repository ships it):
 
 ```bash
-dsh plugin --profile desktop add github:alfredhuang211/dsh-configandplugin-sync#<commit>
+dsh plugin --profile desktop add github:0xbbdd/dsh-sync#<commit>
 ```
 
 ### Build from source (development only)
@@ -201,11 +201,11 @@ npm run verify      # all of the above
 
 ## Publishing and naming
 
-- **GitHub**: `alfredhuang211/<package>` on `main` (e.g. `dsh-ssh-hosts`, `dsh-webdav-sync`).
+- **GitHub**: `0xbbdd/dsh-sync` on `main`.
 - **npm**: always scoped — `@alfredhuang211/<package>` — so a name never collides with the community's (npm's `dsh-webdav-sync` already belongs to `GaoHu1997/dsh-webdav`).
   - Public: `npm publish --access public` (or `"publishConfig": { "access": "public" }`);
   - Internal only: keep the default private visibility and run `npm publish`.
-- After publishing, an inventory `installSpec` naturally becomes `@alfredhuang211/<package>@<version>` and other devices restore from the registry; before publishing it is `github:alfredhuang211/<repo>#<commit>`.
+- After publishing, an inventory `installSpec` naturally becomes `@alfredhuang211/<package>@<version>` and other devices restore from the registry; before publishing it is `github:0xbbdd/dsh-sync#<commit>`.
 - A `link:`-installed plugin that is a clean GitHub checkout is recognized as restorable; a package inside a monorepo uses pnpm's subdirectory selector, `github:owner/repo#<commit>&path:/<subdir>`.
 
 ## Known limitations
