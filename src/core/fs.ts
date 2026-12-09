@@ -1,18 +1,10 @@
-/**
- * Small filesystem helpers shared by the state layer and the local applier.
- *
- * Every write this plugin performs into the DSH home is atomic (temp file +
- * rename) and private (`0600` files, `0700` directories): a half-written patch
- * file would break the Loader at the next boot, and this plugin stores paths
- * and credentials that no other local user should read.
- * @module core/fs
- */
+
 
 import { chmod, mkdir, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { randomToken } from './hash.js'
 
-/** Read a UTF-8 file, returning null when it does not exist or cannot be read. */
+
 export async function readTextFile(path: string): Promise<string | null> {
   try {
     return await readFile(path, 'utf8')
@@ -21,7 +13,7 @@ export async function readTextFile(path: string): Promise<string | null> {
   }
 }
 
-/** Whether a path exists. */
+
 export async function pathExists(path: string): Promise<boolean> {
   try {
     await stat(path)
@@ -31,7 +23,7 @@ export async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-/** Create a directory tree with private permissions. */
+
 export async function ensurePrivateDir(path: string): Promise<void> {
   await mkdir(path, { recursive: true, mode: 0o700 })
   try {
@@ -42,7 +34,7 @@ export async function ensurePrivateDir(path: string): Promise<void> {
   }
 }
 
-/** Write a UTF-8 file atomically with private permissions. */
+
 export async function writePrivateFile(path: string, content: string): Promise<void> {
   await ensurePrivateDir(dirname(path))
   const temporary = join(dirname(path), `.${randomToken(6)}.tmp`)
@@ -66,7 +58,7 @@ export async function writePrivateFile(path: string, content: string): Promise<v
   }
 }
 
-/** Write a file only when its content differs; returns whether it changed. */
+
 export async function writeFileIfChanged(path: string, content: string): Promise<boolean> {
   const current = await readTextFile(path)
   if (current === content) return false
@@ -74,12 +66,12 @@ export async function writeFileIfChanged(path: string, content: string): Promise
   return true
 }
 
-/** Remove a file, ignoring a missing target. */
+
 export async function removeFile(path: string): Promise<void> {
   await rm(path, { force: true })
 }
 
-/** List a directory's entry names, returning [] when it is missing. */
+
 export async function listDirectory(path: string): Promise<string[]> {
   try {
     return await readdir(path)
@@ -88,7 +80,7 @@ export async function listDirectory(path: string): Promise<string[]> {
   }
 }
 
-/** Write bytes to a path, creating parent directories (used for work trees). */
+
 export async function writeBytes(path: string, data: Uint8Array): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
   await writeFile(path, data)

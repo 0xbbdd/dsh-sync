@@ -1,7 +1,4 @@
-/**
- * Tests for the pure presentation helpers: dates, numbers, versions,
- * revisions, destinations, and dictionary-key lookups for Host enums.
- */
+
 
 import { describe, expect, it } from 'vitest'
 import {

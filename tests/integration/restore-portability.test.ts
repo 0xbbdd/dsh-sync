@@ -1,13 +1,4 @@
-/**
- * A restore must only bring over what the target device can actually use.
- *
- * Device A installs plugins from local paths and carries a `file://` Loader
- * entry for a tool only it has. Device B restores A's state: it must get the
- * portable parts (providers, configuration, portable plugin specs) and must NOT
- * get A's absolute paths — neither as a `file://` Loader entry nor as a
- * `link:`/`file:`/`workspace:` dependency in `package.json`. Copying those would
- * break B's next install and leak A's filesystem layout into B's configuration.
- */
+
 import { afterEach, describe, expect, it } from 'vitest'
 import { join } from 'node:path'
 import type { SyncConfig } from '../../src/types.js'
@@ -148,7 +139,7 @@ describe('restore portability', () => {
       packageJson: PACKAGE_A,
       plugins: [{ entryId: 'entry-ssh', moduleName: 'dsh-ssh-hosts', enabled: true }],
     })
-    // B starts with its own local plugin and its own patch.
+    
     const DEVICE_B_PATCH = '# device B\n- id: local-only\n  name: local-only\n  config:\n    keep: true\n'
     const deviceB = await createFakeDsh({
       profile: 'desktop',
@@ -170,24 +161,24 @@ describe('restore portability', () => {
     const backup = await a.backup({})
     expect(backup.ok).toBe(true)
 
-    // B restores A's state.
+    
     const preview = await b.previewRestore({})
     expect(preview.plan.conflicts).toHaveLength(0)
     const restore = await b.restore({})
     expect(restore.ok).toBe(true)
 
-    // Portable configuration arrived.
+    
     const profilePatchB = (await deviceB.read('profiles/desktop/cordis.patch.yml')) ?? ''
     expect(profilePatchB).toContain('baseURL: https://tflow.online')
     expect(profilePatchB).toContain('local-only')
 
-    // A's machine-local Loader entry did NOT arrive, and its path did not leak.
+    
     const homePatchB = (await deviceB.read('cordis.patch.yml')) ?? ''
     expect(homePatchB).not.toContain('device-a-only-tool')
     expect(homePatchB).not.toContain('/Users/device-a')
     expect(JSON.stringify(await deviceB.read('cordis.patch.yml'))).not.toContain('/Users/device-a')
 
-    // A's path-shaped dependencies did NOT arrive; the portable one did.
+    
     const packageB = JSON.parse((await deviceB.read('profiles/desktop/package.json')) ?? '{}') as {
       dependencies?: Record<string, string>
     }
@@ -195,7 +186,7 @@ describe('restore portability', () => {
     expect(packageB.dependencies?.['dsh-ai-passport']).toBeUndefined()
     expect(packageB.dependencies?.['dsh-context']).toBe('0.81.2')
 
-    // No absolute path from device A is anywhere in device B's home.
+    
     const bFiles = ['cordis.patch.yml', 'profiles/desktop/cordis.patch.yml', 'profiles/desktop/package.json']
     for (const file of bFiles) {
       const text = (await deviceB.read(file)) ?? ''

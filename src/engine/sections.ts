@@ -1,15 +1,4 @@
-/**
- * Section semantics: how a snapshot turns into store items, how two sides are
- * compared, and how a conflict is merged.
- *
- * Everything that decides "is this changed?" or "is this a conflict?" lives
- * here so the plan builder, the applier and the UI all agree on one answer.
- * The comparison is a three-way merge against the local baseline: a change can
- * only be attributed to a device when the device's last agreed value is known,
- * which is why an unknown baseline makes both sides suspicious instead of
- * silently overwriting one.
- * @module engine/sections
- */
+
 
 import { SECTION_IDS } from '../types.js'
 import type {
@@ -34,10 +23,10 @@ import type {
 } from '../types.js'
 import { sha256Json, sha256Text } from '../core/hash.js'
 import { sanitizeJson, stableStringify } from '../core/json.js'
-import { splitPatch, mergePatch } from '../core/patch.js'
+import { patchEntryTexts, mergePatch } from '../core/patch.js'
 import { compareVersions } from '../core/version.js'
 
-/** One synchronizable item as this device sees it. */
+
 export interface LocalItem {
   id: string
   name: string
@@ -45,7 +34,7 @@ export interface LocalItem {
   hash: string
 }
 
-/** One item as the store sees it. */
+
 export interface RemoteItemView {
   id: string
   name: string
@@ -56,26 +45,18 @@ export interface RemoteItemView {
   updatedBy: string
 }
 
-/** Baseline view: the last value this device agreed with the store about. */
+
 export interface BaselineItem {
   hash: string
   value: JsonValue
 }
 
-/** Coerce a record type into lossless JSON (all records in `types.ts` are JSON-shaped). */
+
 export function toJson(value: unknown): JsonValue {
   return value as unknown as JsonValue
 }
 
-/**
- * Project a synchronized value onto the fields that must agree across devices.
- *
- * Some fields are device-local by nature — the Loader entry id a device
- * happened to assign, the OS, the profile — and comparing them would make two
- * correct devices look permanently different (and, with no baseline, produce a
- * conflict on every run). They are dropped from the comparison and the hash,
- * while the stored value keeps them so the UI can still show provenance.
- */
+
 export function comparisonValue(section: SectionId, value: JsonValue): JsonValue {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
   const record = value as Record<string, JsonValue>
@@ -101,8 +82,12 @@ export function comparisonValue(section: SectionId, value: JsonValue): JsonValue
         }),
       })
     }
-    case 'providers':
-      return toJson({ ...record, entryId: null })
+    case 'providers': {
+      const models = Array.isArray(record.models) ? record.models : []
+      const modelDefinitions =
+        record.modelDefinitions ?? models.map(model => ({ id: model, name: model }))
+      return toJson({ ...record, entryId: null, models, modelDefinitions })
+    }
     case 'plugin-configs':
       return toJson({ ...record, entryIds: null })
     case 'mcp':
@@ -112,7 +97,7 @@ export function comparisonValue(section: SectionId, value: JsonValue): JsonValue
   }
 }
 
-/** Build the local item set of one section from a snapshot. */
+
 export function localItemsFor(snapshot: ProfileSnapshot, section: SectionId): Map<string, LocalItem> {
   const items = new Map<string, LocalItem>()
   const put = (id: string, name: string, value: JsonValue): void => {
@@ -131,8 +116,8 @@ export function localItemsFor(snapshot: ProfileSnapshot, section: SectionId): Ma
       return items
     case 'plugins':
       for (const plugin of snapshot.plugins) {
-        // A plugin without a reproducible install source cannot travel: it would
-        // only ever produce a diff the other device cannot act on.
+        
+        
         if (!plugin.syncable || !plugin.restorable) continue
         put(plugin.id, plugin.displayName ?? plugin.name, toJson(plugin))
       }
@@ -148,15 +133,15 @@ export function localItemsFor(snapshot: ProfileSnapshot, section: SectionId): Ma
       }
       return items
     case 'secrets':
-      // The secret slice is a single opaque item; the engine encrypts it before
-      // it ever reaches this layer.
+      
+      
       return items
     default:
       return items
   }
 }
 
-/** Build the remote item set of one section. */
+
 export function remoteItemsFor(
   document: AnyRemoteSection | undefined,
   section: SectionId,
@@ -178,7 +163,7 @@ export function remoteItemsFor(
   return out
 }
 
-/** Build the baseline item set of one section. */
+
 export function baselineItemsFor(
   baseline: Record<string, { hash: string; value: JsonValue }> | undefined,
 ): Map<string, BaselineItem> {
@@ -190,13 +175,13 @@ export function baselineItemsFor(
   return out
 }
 
-/** A short display name for a dsh-config file id. */
+
 function shortName(path: string): string {
   const slash = path.lastIndexOf('/')
   return slash === -1 ? path : path.slice(slash + 1)
 }
 
-/** A display name for a remote value, tolerant of an unexpected shape. */
+
 function itemName(section: SectionId, id: string, value: JsonValue): string {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return id
   const record = value as Record<string, JsonValue>
@@ -208,7 +193,7 @@ function itemName(section: SectionId, id: string, value: JsonValue): string {
   return id
 }
 
-/** The fields that differ between two JSON objects, dotted for readability. */
+
 export function changedFields(left: JsonValue, right: JsonValue, prefix = '', depth = 0): string[] {
   if (depth > 6) return [prefix === '' ? '(value)' : prefix]
   if (stableStringify(left) === stableStringify(right)) return []
@@ -233,33 +218,23 @@ function isPlainObject(value: JsonValue): value is JsonObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-/** Merge outcome for one item. */
+
 export interface ItemMerge {
-  /** Which side wins, or `none` when nothing may be written. */
+  
   take: 'local' | 'remote' | 'none'
-  /** Merged value when both sides changed different parts of one document. */
+  
   merged?: JsonValue
-  /** Set when the local side removed an item the baseline knew. */
+  
   localDeleted?: boolean
-  /** Set when the remote side recorded a tombstone for an item the baseline knew. */
+  
   remoteDeleted?: boolean
-  /** Set when the two sides cannot be reconciled automatically. */
+  
   conflict: boolean
-  /** Fields that differ, for the conflict UI. */
+  
   fields: string[]
 }
 
-/**
- * Three-way merge for one item.
- *
- * The rule is the standard one, with two deliberate choices:
- *
- *  - a **missing baseline** makes two different values a conflict instead of a
- *    coin flip, because this plugin cannot know which device is newer;
- *  - a **deletion** is only attributed to a side when the baseline proves the
- *    item used to be there, so a value this device never had is adopted rather
- *    than deleted.
- */
+
 export function mergeItem(
   section: SectionId,
   local: LocalItem | undefined,
@@ -274,36 +249,55 @@ export function mergeItem(
   if (!localPresent && !remotePresent) return { take: 'none', conflict: false, fields: [] }
 
   if (localPresent && !remoteKnown) {
-    // The store has never seen this item: a plain upload.
+    
     return { take: 'local', conflict: false, fields: [] }
   }
 
   if (!localPresent && remotePresent) {
-    // Either this device never had the value (adopt it) or it deleted a value
-    // the baseline knew (the deletion has to travel as a tombstone).
-    if (basePresent) return { take: 'local', localDeleted: true, conflict: false, fields: [] }
-    return { take: 'remote', conflict: false, fields: [] }
+    if (!basePresent) return { take: 'remote', conflict: false, fields: [] }
+    const baseItem = base as BaselineItem
+    const remoteItem = remote as RemoteItemView
+    if (remoteItem.hash !== baseItem.hash) {
+      return {
+        take: 'none',
+        conflict: true,
+        fields: changedFields(
+          comparisonValue(section, baseItem.value),
+          comparisonValue(section, remoteItem.value),
+        ),
+      }
+    }
+    return { take: 'local', localDeleted: true, conflict: false, fields: [] }
   }
 
   if (localPresent && !remotePresent) {
-    // A remote tombstone. With a baseline it is a deliberate removal; without
-    // one it cannot be distinguished from an unreadable document, so it is
-    // left alone instead of being acted on.
-    if (basePresent) return { take: 'remote', remoteDeleted: true, conflict: false, fields: [] }
-    return { take: 'none', conflict: false, fields: [] }
+    if (!basePresent) return { take: 'none', conflict: false, fields: [] }
+    const baseItem = base as BaselineItem
+    const localItem = local as LocalItem
+    if (localItem.hash !== baseItem.hash) {
+      return {
+        take: 'none',
+        conflict: true,
+        fields: changedFields(
+          comparisonValue(section, baseItem.value),
+          comparisonValue(section, localItem.value),
+        ),
+      }
+    }
+    return { take: 'remote', remoteDeleted: true, conflict: false, fields: [] }
   }
 
-  // Both sides have a value.
+  
   const localItem = local as LocalItem
   const remoteItem = remote as RemoteItemView
   if (localItem.hash === remoteItem.hash) return { take: 'none', conflict: false, fields: [] }
 
   const fields = changedFields(comparisonValue(section, localItem.value), comparisonValue(section, remoteItem.value))
   if (!basePresent) {
-    // First contact with two different values. A whole-value pick would be a
-    // guess, but two documents that only add *different* entries can still be
-    // merged safely — that is the common "new device adopts a shared config"
-    // case, and refusing it would force a manual decision on every join.
+    
+    
+    
+    
     const merged = tryAutoMergeWithoutBase(section, localItem.value, remoteItem.value)
     if (merged !== null) return { take: 'local', merged, conflict: false, fields }
     return { take: 'none', conflict: true, fields }
@@ -314,19 +308,13 @@ export function mergeItem(
   if (!localChanged && remoteChanged) return { take: 'remote', conflict: false, fields }
   if (localChanged && !remoteChanged) return { take: 'local', conflict: false, fields }
 
-  // Both changed: try a document-aware auto-merge before declaring a conflict.
+  
   const merged = tryAutoMerge(section, localItem.value, remoteItem.value, baseItem.value)
   if (merged !== null) return { take: 'local', merged, conflict: false, fields }
   return { take: 'none', conflict: true, fields }
 }
 
-/**
- * Merge two changes that touched different parts of the same document.
- *
- * Configuration files are the case that matters: two devices editing different
- * Loader entries in one patch file must merge, not conflict. Entry ids make
- * that decidable, and the raw block text keeps `!!js` expressions intact.
- */
+
 export function tryAutoMerge(
   section: SectionId,
   local: JsonValue,
@@ -344,15 +332,7 @@ export function tryAutoMerge(
   return mergePatchFile(localFile, remoteFile, baseFile)
 }
 
-/**
- * Merge two documents with no shared baseline.
- *
- * A missing baseline means every entry looks "new", so a merge is only safe
- * when the two sides do not disagree about the same thing. The synthetic base
- * is empty: two docs that both add the *same* entry id with different content
- * conflict, while disjoint additions merge. `package.json` gets an empty object
- * so dependency keys are compared individually.
- */
+
 export function tryAutoMergeWithoutBase(
   section: SectionId,
   local: JsonValue,
@@ -372,17 +352,11 @@ export function tryAutoMergeWithoutBase(
   return tryAutoMerge(section, local, remote, toJson(emptyBase))
 }
 
-/** An entry id → verbatim block text map of a patch document. */
 function patchEntryMap(text: string): Map<string, string> {
-  const map = new Map<string, string>()
-  for (const block of splitPatch(text).blocks) {
-    const ids = [block.id, ...block.insertIds].filter((id): id is string => id !== null && id !== '')
-    for (const id of ids) map.set(id, block.text)
-  }
-  return map
+  return patchEntryTexts(text)
 }
 
-/** Merge two patch documents when their changed entry ids are disjoint. */
+
 function mergePatchFile(
   local: ConfigFileRecord,
   remote: ConfigFileRecord,
@@ -400,9 +374,9 @@ function mergePatchFile(
     if (localMap.get(id) !== baseText) localChanged.push(id)
     if (remoteMap.get(id) !== baseText) remoteChanged.push(id)
   }
-  // Agreement on an entry is not a conflict, even when neither side can prove
-  // who changed it (a first contact has no baseline at all): only entries that
-  // ended up with *different* text on the two sides need a user decision.
+  
+  
+  
   const overlap = localChanged.filter(
     id => remoteChanged.includes(id) && (localMap.get(id) ?? null) !== (remoteMap.get(id) ?? null),
   )
@@ -419,13 +393,7 @@ function mergePatchFile(
   return toJson(record)
 }
 
-/**
- * Merge a profile `package.json` key by key.
- *
- * A version bump of one dependency on each device is a merge, not a conflict;
- * the same dependency changed to two different versions is a conflict. The
- * bundle list is treated as a set for the same reason.
- */
+
 function mergePackageJson(
   local: ConfigFileRecord,
   remote: ConfigFileRecord,
@@ -477,8 +445,8 @@ function mergePackageJson(
   }
   for (const bundle of baseBundles) {
     if (remoteBundles.includes(bundle)) continue
-    // A bundle the remote dropped is only removed when this device did not
-    // already keep it on purpose.
+    
+    
     if (localBundles.includes(bundle) && !baseBundles.includes(bundle)) continue
     const index = bundles.indexOf(bundle)
     if (index !== -1) bundles.splice(index, 1)
@@ -491,7 +459,7 @@ function mergePackageJson(
   return toJson({ ...local, content, size: Buffer.byteLength(content, 'utf8') })
 }
 
-/** Narrow a stored value to a configuration file record. */
+
 export function asConfigFile(value: JsonValue): ConfigFileRecord | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
   const record = value as unknown as ConfigFileRecord
@@ -506,7 +474,7 @@ function objectOrEmpty(value: JsonValue | undefined): JsonObject {
   return value as JsonObject
 }
 
-/** Read `dsh.profile.bundles` as a string list, tolerating an unexpected shape. */
+
 function readBundles(doc: JsonObject): string[] {
   const dsh = objectOrEmpty(doc.dsh as JsonValue | undefined)
   const profile = objectOrEmpty(dsh.profile as JsonValue | undefined)
@@ -524,36 +492,36 @@ function parseJsonObject(text: string): JsonObject | null {
   }
 }
 
-/** Compute the current hash for an item value. */
+
 export function hashOf(value: JsonValue): string {
   return sha256Json(value)
 }
 
-// ---------------------------------------------------------------------------
-// Plan building
-// ---------------------------------------------------------------------------
 
-/** Inputs of {@link buildPlan}. */
+
+
+
+
 export interface PlanInput {
   direction: 'push' | 'pull' | 'two-way'
   profile: string
   snapshot: ProfileSnapshot
-  /** Remote sections of this profile, keyed by section. */
+  
   remote: Map<SectionId, AnyRemoteSection>
-  /** Baseline for this profile, keyed by section then item id. */
+  
   baseline: Record<string, Record<string, BaselineItem>>
-  /** Section switches from the configuration. */
+  
   enabled: Record<SectionId, boolean>
-  /** Item ids excluded per section. */
+  
   excluded: Record<SectionId, string[]>
-  /** A user's decisions about conflicts from a previous preview. */
+  
   resolutions: ConflictResolution[]
-  /** Secrets envelope to push, when the secrets scope may run. */
+  
   secretsEnvelope?: SecretsEnvelope | null
   now?: () => Date
 }
 
-/** Build the plan: what a backup, restore or sync would do. */
+
 export function buildPlan(input: PlanInput): SyncPlan {
   const now = input.now ?? (() => new Date())
   const resolutionMap = new Map<string, ConflictResolution>()
@@ -580,10 +548,10 @@ export function buildPlan(input: PlanInput): SyncPlan {
     remoteItemCount += [...remoteItems.values()].filter(item => !item.deleted).length
 
     if (section === 'secrets' && input.enabled.secrets) {
-      // A secret envelope is opaque, so it never three-way merges. The engine
-      // decides whether this run may push one; otherwise the remote envelope is
-      // pulled and the local payload is merged into the credential store by the
-      // applier (which preserves local-only references).
+      
+      
+      
+      
       const localEnvelope = input.secretsEnvelope ?? null
       const remoteEntry = remoteItems.get('secrets')
       const remotePresent = remoteEntry !== undefined && remoteEntry.deleted !== true
@@ -652,13 +620,39 @@ export function buildPlan(input: PlanInput): SyncPlan {
         }
         if (resolution.choice === 'skip') continue
         if (resolution.choice === 'local') {
-          if (canPush && local !== undefined) {
-            actions.push(pushAction(section, id, name, local.value, 'conflict resolved locally'))
+          if (local !== undefined) {
+            if (canPush) actions.push(pushAction(section, id, name, local.value, 'conflict resolved locally'))
+          } else if (base !== undefined && canPush) {
+            actions.push({
+              kind: 'remove-remote-item',
+              section,
+              id,
+              name,
+              detail: '冲突以本地删除为准，写入墓碑 / resolved as a local deletion; record a tombstone',
+              destructive: true,
+            })
           }
           continue
         }
-        // The user chose the remote value.
-        if (canPull) actions.push(...pullActions(section, id, name, remote?.value ?? null, 'conflict resolved remotely'))
+        if (remote === undefined || remote.deleted === true) {
+          if (local !== undefined && canPull) {
+            if (section === 'plugins') {
+              actions.push({
+                kind: 'remove-plugin',
+                section,
+                id,
+                name,
+                detail: '冲突以远程删除为准，移除本地插件 / resolved as a remote deletion; remove the local plugin',
+                destructive: true,
+                value: local.value,
+              })
+            } else {
+              warnings.push(`${name}: 远程删除无法自动应用 / a remote deletion cannot be applied automatically`)
+            }
+          }
+          continue
+        }
+        if (canPull) actions.push(...pullActions(section, id, name, remote.value, 'conflict resolved remotely'))
         continue
       }
 
@@ -689,8 +683,8 @@ export function buildPlan(input: PlanInput): SyncPlan {
 
       if (merge.take === 'local') {
         if (merge.merged !== undefined && section === 'dsh-config') {
-          // Two documents that only added different entries were merged: the
-          // merged document is the new local truth and also the value to push.
+          
+          
           if (canPull) {
             actions.push({
               kind: 'write-dsh-config',
@@ -706,8 +700,8 @@ export function buildPlan(input: PlanInput): SyncPlan {
           continue
         }
         if (merge.localDeleted === true) {
-          // This device removed an item the store still has. The tombstone is a
-          // destructive store change, so it stays visible until confirmed.
+          
+          
           if (canPush) {
             actions.push({
               kind: 'remove-remote-item',
@@ -732,20 +726,30 @@ export function buildPlan(input: PlanInput): SyncPlan {
 
       if (merge.take === 'remote') {
         if (merge.remoteDeleted === true) {
-          // The store removed it deliberately. Only a plugin can be removed
-          // locally through a supported seam; anything else is reported and
-          // left for the user rather than half-applied.
-          if (canPull && section === 'plugins') {
-            actions.push({
-              kind: 'remove-plugin',
-              section,
-              id,
-              name,
-              detail: '远程已删除插件，将同时移除本地 / removed remotely; remove it locally too',
-              destructive: true,
-            })
-          } else if (canPull) {
-            warnings.push(`${name}: 远程已删除，本地不会自动删除 / removed remotely; not removed locally automatically`)
+          if (canPull) {
+            if (section === 'plugins') {
+              actions.push({
+                kind: 'remove-plugin',
+                section,
+                id,
+                name,
+                detail: '远程已删除插件，将同时移除本地 / removed remotely; remove it locally too',
+                destructive: true,
+                ...(remote === undefined ? {} : { value: remote.value }),
+              })
+            } else if (section === 'secrets') {
+              warnings.push(`${name}: 远程已删除，本地不会自动删除 / removed remotely; not removed locally automatically`)
+            } else {
+              actions.push({
+                kind: 'remove-local-item',
+                section,
+                id,
+                name,
+                detail: '远程已删除，将同时移除本地 / removed remotely; remove it locally too',
+                destructive: true,
+                ...(remote === undefined ? {} : { value: remote.value }),
+              })
+            }
           }
           continue
         }
@@ -774,7 +778,7 @@ export function buildPlan(input: PlanInput): SyncPlan {
   }
 }
 
-/** The local secrets item, when an envelope is available. */
+
 function secretLocalItems(input: PlanInput): Map<string, LocalItem> {
   const items = new Map<string, LocalItem>()
   const envelope = input.secretsEnvelope ?? null
@@ -784,7 +788,7 @@ function secretLocalItems(input: PlanInput): Map<string, LocalItem> {
   return items
 }
 
-/** Build the push action for one section item. */
+
 function pushAction(section: SectionId, id: string, name: string, value: JsonValue, detail: string): PlanAction {
   const base = { section, id, name, detail, destructive: false, value } as const
   switch (section) {
@@ -814,7 +818,7 @@ function pushAction(section: SectionId, id: string, name: string, value: JsonVal
   }
 }
 
-/** Build the pull actions for one remote item. */
+
 function pullActions(
   section: SectionId,
   id: string,
@@ -859,10 +863,7 @@ function asObject(value: JsonValue): JsonObject | undefined {
   return value as JsonObject
 }
 
-/**
- * Detect a version change between two plugin records.
- * @returns `upgrade`, `downgrade`, or null when the versions are equal or unknown.
- */
+
 export function versionDirection(
   remoteVersion: string | null,
   localVersion: string | null,
@@ -873,12 +874,12 @@ export function versionDirection(
   return comparison > 0 ? 'upgrade' : 'downgrade'
 }
 
-/** Count actions that touch one section. */
+
 export function countSectionActions(plan: SyncPlan, section: SectionId): number {
   return plan.actions.filter(action => action.section === section).length
 }
 
-/** Build the remote sections the engine must write, given a plan's push actions. */
+
 export function sectionValuesFromSnapshot(
   snapshot: ProfileSnapshot,
   section: SectionId,
@@ -888,7 +889,7 @@ export function sectionValuesFromSnapshot(
   return out
 }
 
-/** The dsh-config section value assembled from a snapshot. */
+
 export function dshSectionValue(snapshot: ProfileSnapshot): DshSectionValue {
   return {
     files: snapshot.dsh.files,
@@ -898,7 +899,7 @@ export function dshSectionValue(snapshot: ProfileSnapshot): DshSectionValue {
   }
 }
 
-/** Narrow a remote section item value to a plugin config record. */
+
 export function asPluginConfigRecord(value: JsonValue): PluginConfigRecord | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
   const record = value as unknown as PluginConfigRecord
@@ -906,7 +907,7 @@ export function asPluginConfigRecord(value: JsonValue): PluginConfigRecord | nul
   return record
 }
 
-/** Narrow a remote section item value to a provider record. */
+
 export function asProviderRecord(value: JsonValue): ProviderRecord | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
   const record = value as unknown as ProviderRecord
@@ -914,7 +915,7 @@ export function asProviderRecord(value: JsonValue): ProviderRecord | null {
   return record
 }
 
-/** Narrow a remote section item value to an MCP record. */
+
 export function asMcpRecord(value: JsonValue): McpServerRecord | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
   const record = value as unknown as McpServerRecord
@@ -922,7 +923,7 @@ export function asMcpRecord(value: JsonValue): McpServerRecord | null {
   return record
 }
 
-/** Narrow a remote section item value to a plugin record. */
+
 export function asPluginRecord(value: JsonValue): PluginRecord | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
   const record = value as unknown as PluginRecord

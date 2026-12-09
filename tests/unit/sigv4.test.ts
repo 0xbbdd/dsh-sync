@@ -1,15 +1,4 @@
-/**
- * Unit tests for the locally implemented AWS Signature Version 4.
- *
- * Two kinds of checks:
- *
- * 1. the published AWS `get-vanilla` conformance vector, which pins the signer
- *    against the specification rather than against our own expectations;
- * 2. a reference signer implemented independently in this file (raw
- *    `node:crypto`, no import from the module under test) to cover the shapes
- *    this plugin actually sends: query parameters, percent-encoded keys, a
- *    request body, session tokens and extra headers.
- */
+
 
 import { createHash, createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
@@ -23,7 +12,7 @@ import {
   uriEncode,
 } from '../../src/backends/sigv4.js'
 
-/** RFC 3986 percent-encoding, written independently of the implementation. */
+
 function referenceEncode(value: string, encodeSlash = true): string {
   let out = ''
   for (const char of value) {
@@ -45,7 +34,7 @@ function referenceEncode(value: string, encodeSlash = true): string {
   return out
 }
 
-/** Reference canonical URI: decode each segment, encode it once. */
+
 function referenceCanonicalUri(pathname: string): string {
   const raw = pathname === '' ? '/' : pathname
   return raw
@@ -55,7 +44,7 @@ function referenceCanonicalUri(pathname: string): string {
     .replace(/^([^/])/, '/$1')
 }
 
-/** Reference canonical query: sorted encoded name/value pairs. */
+
 function referenceCanonicalQuery(search: string): string {
   const params = new URLSearchParams(search)
   const pairs: Array<[string, string]> = []
@@ -82,7 +71,7 @@ interface ReferenceInput {
   date: Date
 }
 
-/** Independent SigV4 implementation used only as a test oracle. */
+
 function referenceSign(input: ReferenceInput): {
   authorization: string
   canonicalRequest: string
@@ -151,7 +140,7 @@ describe('sigv4 encoding helpers', () => {
     expect(canonicalUri('a b/c')).toBe('/a%20b/c')
     expect(canonicalUri('')).toBe('/')
     expect(canonicalUri('/')).toBe('/')
-    // A pre-encoded slash stays inside its segment.
+    
     expect(canonicalUri('/a%2Fb')).toBe('/a%2Fb')
   })
 
@@ -160,7 +149,7 @@ describe('sigv4 encoding helpers', () => {
     expect(canonicalQueryString('?Param2=value2&Param1=value1')).toBe('Param1=value1&Param2=value2')
     expect(canonicalQueryString('?prefix=a%2Fb&max-keys=1000')).toBe('max-keys=1000&prefix=a%2Fb')
     expect(canonicalQueryString('')).toBe('')
-    // A space arrives encoded as `+`; the canonical form must use %20.
+    
     expect(canonicalQueryString('?q=a+b')).toBe('q=a%20b')
   })
 

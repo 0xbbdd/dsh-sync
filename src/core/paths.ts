@@ -1,24 +1,21 @@
-/**
- * Filesystem path helpers shared by the collectors and the plugin entry.
- * @module core/paths
- */
+
 
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
-/** Resolve the DSH home from the environment or the running profile. */
+
 export function resolveDshHome(profileDir: string | undefined): string {
   const configured = (process.env.DSH_HOME ?? '').trim()
   if (configured !== '') return resolve(configured)
   const dir = (profileDir ?? '').trim()
   if (dir !== '') {
-    // <home>/profiles/<name> → <home>
+    
     return dirname(dirname(resolve(dir)))
   }
   return join(homedir(), '.dsh')
 }
 
-/** Resolve the active profile name from the profile context, environment or path. */
+
 export function resolveProfileName(profileName: string | undefined, profileDir: string | undefined): string {
   const fromContext = (profileName ?? '').trim()
   if (fromContext !== '') return fromContext
@@ -29,7 +26,7 @@ export function resolveProfileName(profileName: string | undefined, profileDir: 
   return 'desktop'
 }
 
-/** Render a path with the home directory abbreviated, for display only. */
+
 export function displayPath(path: string): string {
   const home = homedir()
   if (path === home) return '~'
@@ -37,15 +34,12 @@ export function displayPath(path: string): string {
   return path
 }
 
-/** Join a base directory and a store-relative POSIX path. */
+
 export function joinStorePath(base: string, relativePath: string): string {
   return join(base, ...relativePath.split('/'))
 }
 
-/**
- * Normalize a store-relative path and refuse anything that could escape the
- * store root: a `..` segment, an absolute path, a backslash, or an empty name.
- */
+
 export function normalizeStorePath(path: string): string {
   const trimmed = path.replace(/^\/+/, '').trim()
   if (trimmed === '') throw new Error('empty store path')
@@ -61,13 +55,13 @@ export function normalizeStorePath(path: string): string {
   return segments.join('/')
 }
 
-/** Whether `child` is inside `parent` after resolution. */
+
 export function isInside(parent: string, child: string): boolean {
   const rel = relative(resolve(parent), resolve(child))
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
 }
 
-/** A filesystem-safe token from an arbitrary id (for file names). */
+
 export function safeFileToken(value: string, maxLength = 64): string {
   const cleaned = value
     .replace(/[^A-Za-z0-9._-]+/g, '-')

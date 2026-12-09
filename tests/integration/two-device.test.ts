@@ -1,11 +1,4 @@
-/**
- * Two devices, one store.
- *
- * This is the end-to-end contract of the product: device A backs up, device B
- * restores, and the second round is a no-op. It also asserts the two promises
- * that are easy to break silently — no plugin code in the store, and no
- * plaintext secret in the store.
- */
+
 import { afterEach, describe, expect, it } from 'vitest'
 import { join } from 'node:path'
 import type { DshPluginManager } from '../../src/dsh.js'
@@ -19,7 +12,7 @@ import { createFakeDsh, type FakeDsh } from './fake-dsh.js'
 
 const logger = createNullLogger()
 
-/** One fake plugin manager that records what it was asked to do. */
+
 interface RecordingManager extends DshPluginManager {
   installs: Array<{ spec: string; enabled: boolean | undefined }>
   toggles: Array<{ id: string; enabled: boolean }>
@@ -83,10 +76,7 @@ function createRecordingManager(installed: Array<{ entryId: string; moduleName: 
   } as RecordingManager
 }
 
-/**
- * A fake `configEditor` that behaves like the real one for our purposes: it
- * keeps parsed entries and applies an edit through the callback.
- */
+
 function createFakeEditor(
   entries: Array<{ id: string; name?: string; config: Record<string, unknown> }>,
 ): { entries: () => unknown[]; edit: (entry: unknown, change: (current: Record<string, unknown>, inherited: Record<string, unknown>) => Record<string, unknown>) => Promise<void> } {
@@ -281,13 +271,13 @@ describe('two-device synchronization', () => {
     const a = await makeEngine({ dsh: dshA, manager: managerA, backend })
     const b = await makeEngine({ dsh: dshB, manager: managerB, backend })
 
-    // --- A: preview then backup -------------------------------------------------
+    
     const preview = await a.engine.previewSync({})
     expect(preview.plan.direction).toBe('two-way')
     expect(preview.plan.conflicts).toHaveLength(0)
     expect(preview.plan.actions.some(action => action.kind === 'push-dsh-config')).toBe(true)
     expect(preview.plan.actions.some(action => action.kind === 'push-provider')).toBe(true)
-    // A local-directory plugin would not be pushed; a registry one is.
+    
     expect(preview.plan.actions.some(action => action.kind === 'push-plugin')).toBe(true)
 
     const backup = await a.engine.backup({})
@@ -299,7 +289,7 @@ describe('two-device synchronization', () => {
     expect(paths.some(path => path.endsWith('profiles/desktop/providers.json'))).toBe(true)
     expect(paths.some(path => path.endsWith('profiles/desktop/plugins.json'))).toBe(true)
     expect(paths.some(path => path.endsWith('profiles/desktop/dsh-config.json'))).toBe(true)
-    // No plugin code, ever.
+    
     expect(paths.some(path => path.includes('node_modules'))).toBe(false)
     expect(paths.some(path => path.endsWith('.tgz'))).toBe(false)
     const pluginDocument = stored['profiles/desktop/plugins.json'] ?? ''
@@ -307,7 +297,7 @@ describe('two-device synchronization', () => {
     expect(pluginDocument).not.toContain('"main"')
     expect(pluginDocument).not.toContain('module.exports')
 
-    // --- B: restore -------------------------------------------------------------
+    
     const bPreview = await b.engine.previewRestore({})
     expect(bPreview.plan.actions.some(action => action.kind === 'install-plugin')).toBe(true)
     expect(bPreview.plan.actions.some(action => action.kind === 'write-provider')).toBe(true)
@@ -317,18 +307,18 @@ describe('two-device synchronization', () => {
     expect(managerB.installs.map(install => install.spec)).toContain('demo-plugin@1.2.3')
     expect(restore.restartRequired).toBe(true)
 
-    // The provider and the plugin config reached B's profile patch...
+    
     const patchB = (await dshB.read('profiles/desktop/cordis.patch.yml')) ?? ''
     expect(patchB).toContain('baseURL: https://tflow.example')
-    // ...without dropping the entry only B had.
+    
     expect(patchB).toContain('local-only')
 
-    // --- second round: converge to nothing -------------------------------------
+    
     const bSecond = await b.engine.previewSync({})
     expect(bSecond.plan.conflicts).toHaveLength(0)
-    // B now holds one extra local entry, so the merged document is pushed once...
+    
     await b.engine.sync({})
-    // ...and after that both sides agree.
+    
     const aThird = await a.engine.previewSync({})
     expect(aThird.plan.conflicts).toHaveLength(0)
     const bThird = await b.engine.previewSync({})
@@ -356,12 +346,12 @@ describe('two-device synchronization', () => {
     expect(secretsDocument).not.toContain('grant-token')
     expect(secretsDocument).not.toContain(passphrase)
 
-    // Presence-only status must not leak a value either.
+    
     const statusB = await b.engine.secretsStatus({})
     expect(statusB.stored).toBe(true)
     expect(JSON.stringify(statusB)).not.toContain('tf-secret-value')
 
-    // Unlocking with the right passphrase works; a wrong one is a typed error.
+    
     await expect(b.engine.unlockSecrets({ passphrase: 'wrong' })).rejects.toMatchObject({ code: 'passphrase-invalid' })
     const unlocked = await b.engine.unlockSecrets({ passphrase })
     expect(unlocked.refCount).toBeGreaterThan(0)
@@ -391,7 +381,7 @@ describe('two-device synchronization', () => {
     expect(preview.plan.conflicts.length).toBeGreaterThan(0)
     await expect(b.engine.sync({})).rejects.toMatchObject({ code: 'conflict-present' })
 
-    // A resolution unblocks it.
+    
     const resolutions = preview.plan.conflicts.map(conflict => ({
       section: conflict.section,
       id: conflict.id,

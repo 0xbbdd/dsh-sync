@@ -1,33 +1,4 @@
-/**
- * WebDAV storage backend.
- *
- * The store is one WebDAV collection (plus nested collections for section
- * documents). Everything is driven by four verbs:
- *
- * - `PROPFIND` with `Depth: 1`, walked level by level. `Depth: infinity` is
- *   deliberately never used: many servers (and every reverse proxy worth its
- *   name) reject it, and a level-by-level walk also gives per-collection
- *   failure handling for free.
- * - `GET` for documents,
- * - `PUT` / `DELETE` for writes,
- * - `MKCOL` for the collections a write needs.
- *
- * **Revision model.** Object stores have no commit id, so the revision is a
- * SHA-256 over the sorted `(path, content digest)` pairs of the whole store.
- * It is therefore a pure function of what was read: two devices that see the
- * same documents compute the same revision, and an external writer changes it.
- *
- * **Concurrency.** A write compares the caller's `expectedRevision` with the
- * revision this backend read, and sends `If-Match` with the strong ETag the
- * server reported for each document it replaces (or `If-None-Match: *` for a
- * new document). A `412 Precondition Failed` is surfaced as
- * {@link SyncError} code `conflict`, never retried here: only the engine can
- * merge another device's changes safely.
- *
- * Credentials are sent as an `Authorization` header built from the local
- * configuration; they never appear in a URL, a log line or an error message.
- * @module backends/webdav
- */
+
 
 import { MAX_DOCUMENT_BYTES, MAX_STORE_FILES } from '../constants.js'
 import { SyncError, errorMessage } from '../core/errors.js'
@@ -47,15 +18,15 @@ import type {
 } from '../types.js'
 import type { BackendOptions } from './index.js'
 
-/** Per-request timeout in milliseconds. */
+
 export const WEBDAV_TIMEOUT_MS = 60_000
 
-/** Whether a caller signal is already aborted. */
+
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true
 }
 
-/** `PROPFIND` request body asking for the properties a walk needs. */
+
 const PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:">
   <d:prop>
@@ -65,26 +36,26 @@ const PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?>
   </d:prop>
 </d:propfind>`
 
-/** One entry discovered by a `PROPFIND` walk. */
+
 interface DavEntry {
-  /** Path relative to the store root, `''` for the root collection itself. */
+  
   path: string
   isCollection: boolean
-  /** ETag exactly as the server sent it (including quotes), when strong. */
+  
   etag?: string
   size?: number
 }
 
-/** What one successful read cached for a later write. */
+
 interface DavCache {
   revision: string | null
-  /** Store-relative path → SHA-256 of its bytes. */
+  
   digests: Map<string, string>
-  /** Store-relative path → strong ETag, when the server provides one. */
+  
   etags: Map<string, string>
 }
 
-/** Decode the five XML entities an HTTP response may contain. */
+
 function decodeXmlText(value: string): string {
   return value
     .replace(/&lt;/g, '<')
@@ -95,18 +66,18 @@ function decodeXmlText(value: string): string {
     .replace(/&amp;/g, '&')
 }
 
-/** Strip namespace prefixes so the parser does not depend on `D:` vs `d:`. */
+
 function stripXmlPrefixes(xml: string): string {
   return xml.replace(/<(\/?)[A-Za-z0-9_.-]+:/g, '<$1')
 }
 
-/** Read the text of the first occurrence of one tag. */
+
 function xmlTag(xml: string, tag: string): string | undefined {
   const match = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, 'i').exec(xml)
   return match === null ? undefined : decodeXmlText((match[1] ?? '').trim())
 }
 
-/** Parse one `multistatus` document into its entries. */
+
 export function parseMultistatus(xml: string): Array<{ href: string; isCollection: boolean; etag?: string; size?: number }> {
   const normalized = stripXmlPrefixes(xml)
   const responses = normalized.match(/<response\b[\s\S]*?<\/response>/gi) ?? []
@@ -125,7 +96,7 @@ export function parseMultistatus(xml: string): Array<{ href: string; isCollectio
   return out
 }
 
-/** Compute the store revision over a path → content-digest map. */
+
 export function computeWebdavRevision(digests: ReadonlyMap<string, string>): string | null {
   if (digests.size === 0) return null
   const lines = [...digests.entries()]
@@ -134,12 +105,7 @@ export function computeWebdavRevision(digests: ReadonlyMap<string, string>): str
   return `sha256:${sha256Text(lines.join('\n'))}`
 }
 
-/**
- * Validate a WebDAV collection URL.
- *
- * @throws {SyncError} `not-configured` when blank, `invalid-config` when not an
- *   http(s) URL or when it embeds credentials.
- */
+
 export function normalizeWebdavUrl(raw: string): URL {
   const trimmed = (raw ?? '').trim()
   if (trimmed === '') {
@@ -165,11 +131,7 @@ export function normalizeWebdavUrl(raw: string): URL {
   return url
 }
 
-/**
- * Credential-free destination string for the settings page.
- *
- * Never throws: an incomplete configuration must still render.
- */
+
 export function describeWebdavDestination(
   config: Pick<WebdavBackendConfig, 'url'>,
   storePath = '',
@@ -185,7 +147,7 @@ export function describeWebdavDestination(
   return `webdav ${url}${path === '' ? '' : `/${path}`}`
 }
 
-/** Percent-encode one raw path segment exactly once. */
+
 function encodeSegment(segment: string): string {
   let raw = segment
   try {
@@ -196,7 +158,7 @@ function encodeSegment(segment: string): string {
   return encodeURIComponent(raw)
 }
 
-/** Sanitize a store-relative path, rejecting traversal and absolute paths. */
+
 function safeStorePath(path: string): string {
   try {
     return normalizeStorePath(path)
@@ -205,27 +167,22 @@ function safeStorePath(path: string): string {
   }
 }
 
-/**
- * Create the WebDAV storage backend.
- *
- * Configuration is validated on first use, so the plugin can be constructed at
- * startup even when no backend is configured yet.
- */
+
 export function createWebdavBackend(config: WebdavBackendConfig, options: BackendOptions): SyncBackend {
   const logger = options.logger
   const kind: BackendKind = 'webdav'
 
-  /** Validated settings, computed once. */
+  
   interface Settings {
-    /** Collection URL from the configuration, always ending in `/`. */
+    
     baseUrl: string
-    /** Collection URL of the store root, always ending in `/`. */
+    
     rootUrl: string
-    /** Store-relative directory (`''` for the configured collection). */
+    
     storePath: string
-    /** Authentication header, or null for an anonymous server. */
+    
     authorization: string | null
-    /** Label describing how authentication resolves (never a secret). */
+    
     authMethod: string
   }
   let cachedSettings: Settings | null = null
@@ -261,20 +218,20 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     return cachedSettings
   }
 
-  /** Build the URL of a collection (`relativePath === ''` for the store root). */
+  
   const collectionUrl = (relativePath: string): string => {
     const { rootUrl } = settings()
     if (relativePath === '') return rootUrl
     return `${rootUrl}${relativePath.split('/').map(encodeSegment).join('/')}/`
   }
 
-  /** Build the URL of a document. */
+  
   const fileUrl = (relativePath: string): string => {
     const { rootUrl } = settings()
     return `${rootUrl}${relativePath.split('/').map(encodeSegment).join('/')}`
   }
 
-  /** Request headers shared by every call. */
+  
   const baseHeaders = (): Record<string, string> => {
     const headers: Record<string, string> = {
       'user-agent': 'dsh-configandplugin-sync',
@@ -285,7 +242,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     return headers
   }
 
-  /** Run one HTTP request with timeout and abort handling. */
+  
   const request = async (
     method: string,
     url: string,
@@ -319,7 +276,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     }
   }
 
-  /** Map a non-success status to a typed error (no response body is echoed). */
+  
   const statusError = (method: string, status: number, context: string): SyncError => {
     const safeContext = redactText(context)
     if (status === 401) {
@@ -352,7 +309,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     return new SyncError('internal', `WebDAV 请求失败 / WebDAV request failed ${status} (${method} ${safeContext})`)
   }
 
-  /** Run a `PROPFIND` at the given depth and parse the multistatus body. */
+  
   const propfind = async (url: string, depth: '0' | '1', signal?: AbortSignal): Promise<{
     status: number
     entries: Array<{ href: string; isCollection: boolean; etag?: string; size?: number }>
@@ -369,7 +326,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     return { status: response.status, entries: parseMultistatus(text) }
   }
 
-  /** Convert one `href` into a path relative to the store root, or null when foreign. */
+  
   const hrefToRelative = (href: string): string | null => {
     const { rootUrl } = settings()
     let base: URL
@@ -400,11 +357,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     return relative
   }
 
-  /**
-   * Recursively list the store with level-by-level `PROPFIND Depth: 1`.
-   *
-   * @returns every document and collection, keyed by store-relative path.
-   */
+  
   const listStore = async (signal?: AbortSignal): Promise<{ exists: boolean; files: DavEntry[]; collections: DavEntry[] }> => {
     const root = await propfind(collectionUrl(''), '1', signal)
     if (root.status === 404 || root.status === 410) return { exists: false, files: [], collections: [] }
@@ -455,7 +408,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     return { exists: true, files, collections }
   }
 
-  /** Read one document; null when it disappeared between listing and reading. */
+  
   const getFile = async (path: string, signal?: AbortSignal): Promise<Uint8Array | null> => {
     const response = await request('GET', fileUrl(path), { signal })
     if (response.status === 404 || response.status === 410) return null
@@ -471,7 +424,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     return new Uint8Array(buffer)
   }
 
-  /** Create every missing ancestor collection of one document path. */
+  
   const ensureParentCollections = async (path: string, signal?: AbortSignal): Promise<void> => {
     await mkcol('', signal)
     const segments = path.split('/').slice(0, -1)
@@ -480,7 +433,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     }
   }
 
-  /** `MKCOL` one collection; an already existing collection is not an error. */
+  
   const mkcol = async (relativePath: string, signal?: AbortSignal): Promise<void> => {
     const response = await request('MKCOL', collectionUrl(relativePath), {
       headers: { 'content-type': 'application/xml; charset=utf-8' },
@@ -488,7 +441,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
       signal,
     })
     if (response.status === 201 || response.status === 200 || response.status === 204) return
-    // 405 Method Not Allowed is the documented "collection already exists".
+    
     if (response.status === 405) return
     if (response.status === 301 || response.status === 302 || response.status === 307 || response.status === 308) return
     if (response.status === 409) {
@@ -536,7 +489,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     return { revision: cache.revision, files }
   }
 
-  /** Normalize the caller's write into safe, unique, size-checked documents. */
+  
   const normalizeFiles = (files: Map<string, Uint8Array>): Array<{ path: string; bytes: Uint8Array; digest: string }> => {
     if (!(files instanceof Map)) {
       throw new SyncError('invalid-config', '待写入文件必须是映射 / files must be a Map')
@@ -562,7 +515,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     return out
   }
 
-  /** Normalize the caller's deletion list. */
+  
   const normalizeDeletions = (deletions: readonly string[]): string[] => {
     if (!Array.isArray(deletions)) {
       throw new SyncError('invalid-config', 'deletions 必须是数组 / deletions must be an array')
@@ -581,7 +534,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     return out
   }
 
-  /** `PUT` one document, creating the collections it needs on the first 404/409. */
+  
   const putFile = async (
     path: string,
     bytes: Uint8Array,
@@ -605,7 +558,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     return etag.trim()
   }
 
-  /** `DELETE` one document; a missing document is a no-op. */
+  
   const deleteFile = async (path: string, conditional: Record<string, string>, signal?: AbortSignal): Promise<void> => {
     const response = await request('DELETE', fileUrl(path), { headers: conditional, signal })
     if (response.status === 404 || response.status === 410) return
@@ -616,8 +569,8 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     if (isAborted(request_.signal)) throw new SyncError('cancelled', '操作已取消 / operation cancelled')
     const files = normalizeFiles(request_.files)
     const deletions = normalizeDeletions(request_.deletions)
-    // The caller's revision is authoritative: re-read the store and compare, so
-    // a concurrent change is detected even when none of *our* documents changed.
+    
+    
     if (request_.expectedRevision !== null || cache === null) await read(request_.signal)
     const snapshot = cache
     if (snapshot === null) throw new SyncError('internal', '存储状态不可用 / the store state is unavailable')
@@ -631,8 +584,8 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     const changedFiles: string[] = []
     const digests = new Map(snapshot.digests)
     const etags = new Map(snapshot.etags)
-    // Only documents whose bytes actually differ are uploaded: the engine sends
-    // the whole document set on every write.
+    
+    
     const pendingWrites = files.filter(file => snapshot.digests.get(file.path) !== file.digest)
     const pendingDeletions = deletions.filter(path => snapshot.digests.has(path) || snapshot.etags.has(path))
     for (const deletion of pendingDeletions) {
@@ -646,9 +599,9 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
     for (const file of pendingWrites) {
       if (isAborted(request_.signal)) throw new SyncError('cancelled', '操作已取消 / operation cancelled')
       const etag = snapshot.etags.get(file.path)
-      // `If-Match` with the ETag that was read is the actual compare-and-swap;
-      // `If-None-Match: *` protects a document that did not exist yet. A server
-      // that publishes no strong ETag leaves the write best-effort.
+      
+      
+      
       const conditional: Record<string, string> =
         etag !== undefined
           ? { 'if-match': etag }
@@ -673,7 +626,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
   }
 
   const history = async (_historyOptions: { limit?: number; signal?: AbortSignal } = {}): Promise<HistoryEntry[]> => {
-    // WebDAV has no revision history; the engine keeps its own operation log.
+    
     return []
   }
 
@@ -692,8 +645,8 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
       let response = await probe(current.rootUrl)
       let storeExists = response.status === 207 || response.status === 200 || response.status === 201
       if (!storeExists && (response.status === 404 || response.status === 410)) {
-        // The store directory is created by the first write; a reachable parent
-        // means the connection and the credentials are fine.
+        
+        
         const parent = await probe(current.baseUrl)
         if (parent.status === 207 || parent.status === 200 || parent.status === 201) {
           logger.info('webdav connection test succeeded; store collection not created yet', { authMethod: label })

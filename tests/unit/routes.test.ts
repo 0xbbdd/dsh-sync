@@ -1,11 +1,4 @@
-/**
- * The settings-page HTTP surface.
- *
- * These routes are the only way the browser reaches the engine, so the tests
- * here cover the two properties a page can silently break: the envelope every
- * handler must produce, and the rule that storage credentials never leave the
- * Host — including the "empty field means keep the stored value" round trip.
- */
+
 import { afterEach, describe, expect, it } from 'vitest'
 import { blankSecrets, registerHttpRoutes, restoreBlankedSecrets, toErrorEnvelope } from '../../src/http/routes.js'
 import { API_PREFIX } from '../../src/http/api-types.js'
@@ -34,7 +27,7 @@ const PATCH = `# patch
             name: gpt-6
 `
 
-/** Register one route set against a fake connection and return its dispatcher. */
+
 async function makeRouteHarness(): Promise<{
   call: (route: string, body?: unknown) => Promise<{ status: number; payload: any }>
   engine: SyncEngine
@@ -76,7 +69,7 @@ async function makeRouteHarness(): Promise<{
     },
   }
   await configStore.write(config)
-  const device = stateStore /* keep the reference alive for lint */
+  const device = stateStore 
   void device
   const engine = createEngine({
     logger,
@@ -148,7 +141,7 @@ describe('route registration', () => {
     const status = await harness.call('status')
     expect(status.status).toBe(200)
     expect(status.payload.ok).toBe(true)
-    // A configured backend with an empty store: local state is ahead.
+    
     expect(status.payload.value.state).toBe('ahead')
     expect(status.payload.value.config.backendKind).toBe('webdav')
   })
@@ -202,7 +195,7 @@ describe('secret blanking', () => {
     expect(payload.value.config.s3.sessionToken).toBe('')
     const serialized = JSON.stringify(payload)
     expect(serialized).not.toContain('super-secret')
-    // Non-secret fields still travel: the page has to render them.
+    
     expect(payload.value.config.webdav.url).toBe('https://dav.example/dsh')
     expect(payload.value.config.s3.accessKeyId).toBe('AKIAEXAMPLE')
   })
@@ -219,7 +212,7 @@ describe('secret blanking', () => {
     expect(saved.payload.ok).toBe(true)
     const stored = await harness.configStore.read()
     expect(stored.webdav.username).toBe('changed-user')
-    // The secret the page never saw is still there.
+    
     expect(stored.webdav.password).toBe('super-secret-password')
     expect(stored.s3.secretAccessKey).toBe('super-secret-access-key')
   })
@@ -236,7 +229,7 @@ describe('secret blanking', () => {
     const status = await harness.call('secrets/status')
     expect(status.payload.value.passphraseAvailable).toBe(true)
     expect(status.payload.value.passphraseSource).toBe('file')
-    // The value itself never appears in a response.
+    
     expect(JSON.stringify(status.payload)).not.toContain('a-local-passphrase')
 
     const { readFile, stat } = await import('node:fs/promises')

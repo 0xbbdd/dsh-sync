@@ -1,62 +1,50 @@
-/**
- * Loader patch file surgery.
- *
- * A profile patch is a top-level YAML array of entries. This module splits the
- * file into verbatim text blocks — never re-serializing anything it keeps — so
- * comments, blank lines and `!!js` expressions survive a merge, then matches
- * blocks by entry id to replace exactly the entries a restore decided to take.
- *
- * That is what makes cross-device configuration restore safe: an entry the
- * remote did not touch keeps its local text byte for byte, including a comment
- * the user just wrote.
- * @module core/patch
- */
+
 
 import type { Emittable } from './yaml.js'
 import { emitPatchEntry } from './yaml.js'
 import { isMaskedValue } from './redact.js'
 
-/** How one block came into being. */
+
 export type PatchBlockKind = 'override' | 'insert' | 'unknown'
 
-/** One top-level item of a patch file. */
+
 export interface PatchBlock {
   kind: PatchBlockKind
-  /** Entry id for an override block. */
+  
   id: string | null
-  /** Entry ids declared inside an `insert:` block, in order. */
+  
   insertIds: string[]
-  /** Module/package name, when the first line exposes it. */
+  
   name: string | null
-  /** Loader `disabled:` flag, when the block sets one. */
+  
   disabled: boolean | null
-  /** Verbatim text of the block, including comments attached above it. */
+  
   text: string
 }
 
-/** A patch file split into its preamble and its blocks. */
+
 export interface SplitPatch {
-  /** Leading comments and blank lines before the first entry. */
+  
   preamble: string
   blocks: PatchBlock[]
 }
 
-/** Match a top-level sequence item start. */
+
 const ITEM_START = /^-(?:\s|$)/
 
-/** Match an `id:` at the block's first key position. */
+
 const ENTRY_ID = /^-\s+id:\s*(.+?)\s*$/
 
-/** Match a `name:` key anywhere in the block (top level or one level in). */
+
 const ENTRY_NAME = /^\s{0,4}name:\s*(.+?)\s*$/
 
-/** Match a `disabled:` key anywhere in the block. */
+
 const ENTRY_DISABLED = /^\s{0,4}disabled:\s*(true|false)\s*$/
 
-/** Match a nested row id inside an `insert:` block. */
-const INSERT_ROW_ID = /^\s{2,6}-\s+id:\s*(.+?)\s*$/
 
-/** Split a patch file into verbatim blocks. */
+const INSERT_ROW_ID = /^\s{2,8}-\s+id:\s*(.+?)\s*$/
+
+
 export function splitPatch(text: string): SplitPatch {
   const lines = text.split('\n')
   const blocks: PatchBlock[] = []
@@ -77,16 +65,16 @@ export function splitPatch(text: string): SplitPatch {
         current = { start: 0, lines: [line] }
         continue
       }
-      // A comment group separated from the previous block by a blank line
-      // belongs to the entry below it, not above it; carrying it keeps the
-      // user's comments next to the entry they describe.
+      
+      
+      
       const carried = takeTrailingCommentGroup(current.lines)
       flush()
       current = { start: 0, lines: [...carried, line] }
       continue
     }
     if (current === null) {
-      // Before the first item every line is file-level preamble.
+      
       preamble.push(line)
       continue
     }
@@ -97,12 +85,7 @@ export function splitPatch(text: string): SplitPatch {
   return { preamble: trimTrailingBlank(preamble).join('\n'), blocks }
 }
 
-/**
- * Move a trailing block of blank lines plus top-level comments off a block.
- *
- * Only a group that starts at a blank line is moved: a comment directly after
- * an entry's last key belongs to that entry.
- */
+
 function takeTrailingCommentGroup(lines: string[]): string[] {
   let start = lines.length
   while (start > 0) {
@@ -119,10 +102,10 @@ function takeTrailingCommentGroup(lines: string[]): string[] {
   return group
 }
 
-/** Describe one block's identity from its verbatim text. */
+
 function describeBlock(text: string): PatchBlock {
   const lines = text.split('\n')
-  // Carried leading comments may precede the item line, so find it explicitly.
+  
   const itemIndex = lines.findIndex(line => ITEM_START.test(line))
   const first = itemIndex === -1 ? (lines[0] ?? '') : (lines[itemIndex] ?? '')
   const kind: PatchBlockKind = /^-\s+insert:/.test(first)
@@ -162,7 +145,7 @@ function describeBlock(text: string): PatchBlock {
   return { kind, id, insertIds, name, disabled, text }
 }
 
-/** Strip surrounding single or double quotes from a scalar. */
+
 function unquote(value: string): string {
   const trimmed = value.trim()
   if (trimmed.length >= 2) {
@@ -182,7 +165,7 @@ function trimTrailingBlank(lines: string[]): string[] {
   return out
 }
 
-/** Every entry id a patch declares, including ids nested in `insert:` blocks. */
+
 export function patchEntryIds(split: SplitPatch): Set<string> {
   const ids = new Set<string>()
   for (const block of split.blocks) {
@@ -192,7 +175,7 @@ export function patchEntryIds(split: SplitPatch): Set<string> {
   return ids
 }
 
-/** Find the block that declares one entry id, if any. */
+
 export function findBlockForId(split: SplitPatch, id: string): PatchBlock | null {
   for (const block of split.blocks) {
     if (block.id === id) return block
@@ -201,39 +184,113 @@ export function findBlockForId(split: SplitPatch, id: string): PatchBlock | null
   return null
 }
 
-/** How a merge should treat an entry the two sides disagree about. */
+
 export interface PatchMergePlan {
-  /**
-   * Entry ids to take from the incoming side. A block that declares a wanted id
-   * is replaced wholesale; a block that declares no wanted id keeps its local
-   * text.
-   */
+  
   takeIds: readonly string[]
-  /** Entries to append when the local patch has no block for them. */
+  
   additions?: ReadonlyArray<{ id: string; entry: { [key: string]: Emittable } }>
-  /** Entry ids to drop from the local patch (only on an explicit removal). */
+  
   dropIds?: readonly string[]
 }
 
-/** Result of merging two patch documents. */
+
 export interface PatchMergeResult {
   text: string
-  /** Entry ids whose local text changed. */
+  
   changedIds: string[]
-  /** Entry ids that were appended because they were missing locally. */
+  
   addedIds: string[]
-  /** Entry ids that were removed. */
+  
   removedIds: string[]
 }
 
-/**
- * Merge incoming blocks into a local patch.
- *
- * Kept blocks are copied verbatim. Replacement uses the incoming block's own
- * text, which the caller usually takes from the remote document, so a restore
- * reproduces exactly what the other device wrote — including `!!js` expressions
- * that a parsed representation would have flattened.
- */
+interface InsertRow {
+  id: string
+  text: string
+}
+
+function splitInsertRows(text: string): { header: string; rows: InsertRow[] } | null {
+  const lines = text.split('\n')
+  const starts: number[] = []
+  let sawInsert = false
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    if (!sawInsert) {
+      if (/^-\s+insert:\s*(?:#.*)?$/.test(line)) sawInsert = true
+      continue
+    }
+    if (INSERT_ROW_ID.test(line)) starts.push(index)
+  }
+  if (!sawInsert) return null
+  if (starts.length === 0) return { header: text, rows: [] }
+  const header = lines.slice(0, starts[0]).join('\n')
+  const rows: InsertRow[] = []
+  for (let index = 0; index < starts.length; index += 1) {
+    const start = starts[index] as number
+    const end = index + 1 < starts.length ? (starts[index + 1] as number) : lines.length
+    const match = INSERT_ROW_ID.exec(lines[start] ?? '')
+    rows.push({ id: unquote(match?.[1] ?? ''), text: lines.slice(start, end).join('\n') })
+  }
+  return { header, rows }
+}
+
+function mergeInsertRows(
+  localText: string,
+  incomingRows: ReadonlyMap<string, string>,
+  takeIds: ReadonlySet<string>,
+  dropIds: ReadonlySet<string>,
+): string | null {
+  const parsed = splitInsertRows(localText)
+  if (parsed === null) return localText
+  const localIds = new Set(parsed.rows.map(row => row.id))
+  const rows: InsertRow[] = []
+  for (const row of parsed.rows) {
+    if (dropIds.has(row.id)) continue
+    const replacement = takeIds.has(row.id) ? incomingRows.get(row.id) : undefined
+    rows.push({ id: row.id, text: replacement ?? row.text })
+  }
+  for (const id of takeIds) {
+    if (localIds.has(id) || dropIds.has(id)) continue
+    const incoming = incomingRows.get(id)
+    if (incoming !== undefined) rows.push({ id, text: incoming })
+  }
+  if (rows.length === 0) return null
+  return [parsed.header, ...rows.map(row => row.text)].join('\n')
+}
+
+export function patchEntryTexts(text: string): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const block of splitPatch(text).blocks) {
+    if (block.kind === 'insert') {
+      const parsed = splitInsertRows(block.text)
+      if (parsed !== null && parsed.rows.length > 0) {
+        for (const row of parsed.rows) map.set(row.id, row.text)
+        continue
+      }
+      for (const id of block.insertIds) map.set(id, block.text)
+      continue
+    }
+    if (block.id !== null) map.set(block.id, block.text)
+  }
+  return map
+}
+
+function replaceOrInsertRow(block: PatchBlock, id: string, serialized: string): string {
+  if (block.kind !== 'insert' || !block.insertIds.includes(id)) return serialized
+  const parsed = splitInsertRows(block.text)
+  if (parsed === null) return serialized
+  const indented = serialized
+    .split('\n')
+    .map(line => (line === '' ? '' : `  ${line}`))
+    .join('\n')
+  return [
+    parsed.header,
+    ...parsed.rows.map(row => (row.id === id ? indented : row.text)),
+  ].join('\n')
+}
+
+
 export function mergePatch(
   localText: string,
   incomingText: string,
@@ -250,26 +307,58 @@ export function mergePatch(
   const blocks: string[] = []
   const covered = new Set<string>()
 
+  const incomingInsertRows = new Map<string, string>()
+  for (const block of incoming.blocks) {
+    if (block.kind !== 'insert') continue
+    const parsed = splitInsertRows(block.text)
+    for (const row of parsed?.rows ?? []) incomingInsertRows.set(row.id, row.text)
+  }
+  const missingInsertRows = new Set<string>()
+  for (const id of take) {
+    if (drop.has(id) || findBlockForId(local, id) !== null) continue
+    if (incomingInsertRows.has(id)) missingInsertRows.add(id)
+  }
+  let insertAbsorberSeen = false
+
   for (const block of local.blocks) {
+    if (block.kind === 'insert') {
+      const nestedTake = block.insertIds.filter(id => take.has(id))
+      const nestedDrop = block.insertIds.filter(id => drop.has(id))
+      const absorb = insertAbsorberSeen ? [] : [...missingInsertRows]
+      insertAbsorberSeen = true
+      if (nestedTake.length > 0 || nestedDrop.length > 0 || absorb.length > 0) {
+        const requested = new Set([...nestedTake, ...absorb])
+        const merged = mergeInsertRows(block.text, incomingInsertRows, requested, new Set(nestedDrop))
+        for (const id of nestedTake) {
+          covered.add(id)
+          changedIds.push(id)
+        }
+        for (const id of absorb) {
+          covered.add(id)
+          addedIds.push(id)
+        }
+        for (const id of nestedDrop) removedIds.push(id)
+        if (merged !== null) blocks.push(merged)
+        continue
+      }
+      blocks.push(block.text)
+      continue
+    }
+
     const ids = [block.id, ...block.insertIds].filter((id): id is string => id !== null && id !== '')
-    const dropHit = ids.some(id => drop.has(id))
-    if (dropHit) {
+    if (ids.some(id => drop.has(id))) {
       for (const id of ids) {
         if (drop.has(id)) removedIds.push(id)
       }
       continue
     }
-    const takeHit = ids.some(id => take.has(id))
-    if (!takeHit) {
+    if (!ids.some(id => take.has(id))) {
       blocks.push(block.text)
       continue
     }
-    // Replace with the incoming block that declares the same id; when the
-    // incoming side only carries an addition for it, keep the local block and
-    // let the addition append instead.
     const replacement = ids
       .map(id => findBlockForId(incoming, id))
-      .find((candidate): candidate is PatchBlock => candidate !== null && candidate.id === (block.id ?? ''))
+      .find((candidate): candidate is PatchBlock => candidate !== null && candidate.id === block.id)
     if (replacement === undefined) {
       blocks.push(block.text)
       continue
@@ -292,18 +381,40 @@ export function mergePatch(
     covered.add(addition.id)
   }
 
-  // An entry the local file does not have at all but the caller asked to take:
-  // append the incoming block verbatim instead of dropping the decision.
+  
+  
   const appended = new Set<string>()
   for (const id of take) {
     if (covered.has(id) || drop.has(id)) continue
     if (findBlockForId(local, id) !== null) continue
+    if (incomingInsertRows.has(id)) continue
     const block = findBlockForId(incoming, id)
     if (block === null || appended.has(block.text)) continue
     appended.add(block.text)
     blocks.push(block.text)
     addedIds.push(id)
     covered.add(id)
+  }
+
+  if (!insertAbsorberSeen) {
+    const pending = new Set(
+      [...take].filter(id => !covered.has(id) && !drop.has(id) && incomingInsertRows.has(id)),
+    )
+    if (pending.size > 0) {
+      for (const block of incoming.blocks) {
+        if (block.kind !== 'insert') continue
+        const parsed = splitInsertRows(block.text)
+        if (parsed === null) continue
+        const rows = parsed.rows.filter(row => pending.has(row.id))
+        if (rows.length === 0) continue
+        blocks.push([parsed.header, ...rows.map(row => row.text)].join('\n'))
+        for (const row of rows) {
+          addedIds.push(row.id)
+          covered.add(row.id)
+          pending.delete(row.id)
+        }
+      }
+    }
   }
 
   const parts: string[] = []
@@ -318,7 +429,7 @@ export function mergePatch(
   return { text, changedIds, addedIds, removedIds }
 }
 
-/** Replace one whole entry block with new text built from a value, in place. */
+
 export function upsertBlock(text: string, id: string, entry: { [key: string]: Emittable }): string {
   const split = splitPatch(text)
   const existing = findBlockForId(split, id)
@@ -332,7 +443,9 @@ export function upsertBlock(text: string, id: string, entry: { [key: string]: Em
     parts.push(blocks.join('\n\n'))
     return `${parts.join('\n\n')}\n`
   }
-  const blocks = split.blocks.map(block => (block === existing ? serialized : block.text))
+  const blocks = split.blocks.map(block =>
+    block === existing ? replaceOrInsertRow(block, id, serialized) : block.text,
+  )
   const parts: string[] = []
   const preamble = split.preamble.trim()
   if (preamble !== '') parts.push(preamble)
@@ -340,42 +453,28 @@ export function upsertBlock(text: string, id: string, entry: { [key: string]: Em
   return `${parts.join('\n\n')}\n`
 }
 
-/** Remove one entry id from a patch document. */
+
 export function removeBlock(text: string, id: string): string {
   return mergePatch(text, '', { takeIds: [], dropIds: [id] }).text
 }
 
-// ---------------------------------------------------------------------------
-// Masked values
-// ---------------------------------------------------------------------------
 
-/** Match one `key: value` mapping line of a patch document. */
+
+
+
+
 const KEY_VALUE_LINE = /^(\s*(?:-\s+)?)([A-Za-z0-9_.-]+)(\s*:\s*)(.*)$/
 
-/** Restore outcome for masked values. */
+
 export interface MaskRestoreResult {
   text: string
-  /** Keys whose local value was put back. */
+  
   restored: string[]
-  /** Keys that stayed masked because no local value existed. */
+  
   unresolved: string[]
 }
 
-/**
- * Put local values back where a merged document carries a mask placeholder.
- *
- * The collector masks secret-looking values in the configuration text it
- * synchronizes, which is what keeps a hardcoded password out of the store. A
- * restore must therefore not write `***` over the value this device already
- * has: for every masked line, the local document's value for the same key at
- * the same indentation is restored. When there is no local value the mask stays,
- * and the caller reports it so the user knows to fill it in (or, better, move it
- * into the credential store).
- *
- * A substitution only happens when the local candidate is unambiguous: two
- * different local values for the same key and indentation are left alone rather
- * than guessed at.
- */
+
 export function preserveMaskedValues(localText: string, mergedText: string): MaskRestoreResult {
   const localValues = new Map<string, string[]>()
   for (const line of localText.split('\n')) {

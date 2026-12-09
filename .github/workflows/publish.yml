@@ -1,14 +1,9 @@
 name: publish
 
-# Publishing runs from a tag, never from a branch push: the tag is the decision,
-# and the workflow only carries it out. `v*` matches this repository's tag
-# convention.
 on:
   push:
     tags:
       - 'v*'
-  # A manual run that publishes nothing, to check the pipeline after a
-  # dependency or workflow change.
   workflow_dispatch:
     inputs:
       dry-run:
@@ -16,7 +11,6 @@ on:
         type: boolean
         default: true
 
-# Trusted publishing (OIDC) needs `id-token: write`; nothing else is written.
 permissions:
   contents: read
   id-token: write
@@ -31,21 +25,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Node 24, not 22: OIDC trusted publishing needs npm >= 11.5.1, and Node 22
-      # ships npm 10.x, which would never attempt the OIDC exchange.
-      #
-      # No `registry-url` on purpose. Setting it makes setup-node write
-      # `//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}` into the runner's
-      # .npmrc and export GITHUB_TOKEN in its place; npm then sees a credential
-      # and never tries OIDC, which the registry rejects as a misleading
-      # `E404 Not Found - PUT ...` — even though provenance signed fine.
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-          # setup-node enables caching automatically when package.json names npm
-          # as packageManager; this input turns that off. Never reuse a
-          # dependency cache in a release build: a poisoned or stale cache would
-          # end up inside a published artifact.
           package-manager-cache: false
 
       - name: Install
@@ -54,9 +36,6 @@ jobs:
       - name: Test
         run: npm test
 
-      # `npm pack` runs `prepack` (a full clean rebuild) and proves the tarball
-      # is producible before anything is published, so a stale committed `lib/`
-      # can never reach the registry unnoticed.
       - name: Pack
         run: npm pack --dry-run
 
@@ -71,11 +50,6 @@ jobs:
           fi
           echo "Tag and manifest agree on $manifest"
 
-      # OIDC: npm exchanges the GitHub-issued identity token for a short-lived
-      # publish token. No NPM_TOKEN secret is read here, and none should be set.
-      # Refuse to publish with a stale credential present: npm prefers any
-      # `_authToken`/`NODE_AUTH_TOKEN` over the OIDC exchange, and the failure it
-      # produces (`E404 on PUT`) names neither the token nor the variable.
       - name: Assert no static npm credential is present
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -104,13 +78,6 @@ jobs:
           name="$(node -p "require('./package.json').name")"
           version="$(node -p "require('./package.json').version")"
           base="${name##*/}"
-          # npm registers the version before its tarball is servable (observed:
-          # 1.5–6 minutes). Poll until the artifact downloads, because that HTTP
-          # status is what consumers actually hit.
-          # Measured on a sibling package: the version appears in dist-tags well
-          # before the tarball does, and the gap can reach several minutes. A
-          # short window makes a successful publish look like a failure, so this
-          # waits up to 30 minutes.
           for attempt in $(seq 1 120); do
             code="$(curl -s -o /dev/null -w '%{http_code}' \
               "https://registry.npmjs.org/${name}/-/${base}-${version}.tgz" || true)"

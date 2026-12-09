@@ -1,27 +1,4 @@
-/**
- * Snapshot collector: one profile in, one {@link ProfileSnapshot} out.
- *
- * The engine compares two snapshots, so this layer has exactly one job: read
- * every section the caller asked for, tolerate every Host service being absent,
- * and always return a structurally valid snapshot. A broken file or a failing
- * service becomes a warning, never an exception; only an explicit cancellation
- * aborts.
- *
- * The sections are collected in dependency order:
- *
- *  - the configuration tree provides the parsed entries and the profile
- *    manifest;
- *  - providers and MCP servers are projections of those entries;
- *  - the plugin inventory needs the manifest, the entries and the plugin
- *    manager;
- *  - plugin configuration needs the inventory to know which entries belong to
- *    which third-party plugin.
- *
- * The secret slice is deliberately *not* part of a snapshot: the engine reads
- * it through {@link readSecrets}, encrypts it and stores it as one opaque
- * document, so a plain snapshot never contains a secret value.
- * @module collect
- */
+
 
 import { hostname } from 'node:os'
 import { SyncError } from '../core/errors.js'
@@ -84,22 +61,19 @@ export type {
   StoredCredentialRecord,
 } from './secrets.js'
 
-/** Options of {@link createSnapshotCollector}. */
+
 export interface SnapshotCollectorOptions {
-  /**
-   * Device identity stamped into every snapshot. The engine owns the stable id
-   * (it persists it); when omitted a best-effort identity is derived.
-   */
+  
   device?: DeviceInfo
-  /** Host services used when the per-call context does not supply them. */
+  
   services?: CollectorServices
-  /** Logger used when the per-call context does not supply one. */
+  
   logger?: SyncLogger
-  /** Clock override, for deterministic snapshots in tests. */
+  
   now?: () => Date
 }
 
-/** Derive a best-effort device identity when the caller cannot supply one. */
+
 function fallbackDevice(context: CollectorContext): DeviceInfo {
   return {
     id: 'unknown-device',
@@ -111,7 +85,7 @@ function fallbackDevice(context: CollectorContext): DeviceInfo {
   }
 }
 
-/** Host name, or a stable placeholder when it cannot be read. */
+
 function safeHostname(): string {
   try {
     return hostname() || 'DSH Device'
@@ -120,14 +94,14 @@ function safeHostname(): string {
   }
 }
 
-/** Trim a value to a non-empty string, or undefined. */
+
 function safeText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
   return trimmed === '' ? undefined : trimmed
 }
 
-/** Merge per-call services over the factory-level defaults. */
+
 function mergeServices(context: CollectorServices | undefined, fallback: CollectorServices | undefined): CollectorServices {
   const out: CollectorServices = { ...(fallback ?? {}) }
   if (context !== undefined) {
@@ -139,12 +113,12 @@ function mergeServices(context: CollectorServices | undefined, fallback: Collect
   return out
 }
 
-/** An empty configuration record for a snapshot whose section is switched off. */
+
 function emptyDshRecord(profile: string): DshConfigRecord {
   return { profile, files: [], entries: [], bundles: [], dependencies: {}, warnings: [] }
 }
 
-/** Log a warning through whichever logger is available, tolerating a throw. */
+
 function warn(logger: SyncLogger | undefined, message: string): void {
   try {
     logger?.warn(message)
@@ -153,22 +127,14 @@ function warn(logger: SyncLogger | undefined, message: string): void {
   }
 }
 
-/** Throw a cancellation error when the caller aborted. */
+
 function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted === true) {
     throw new SyncError('cancelled', '快照采集已取消 / snapshot collection was cancelled')
   }
 }
 
-/**
- * Create the {@link SnapshotCollector} the engine calls once per profile.
- *
- * The returned collector reads whatever the scopes enable, shares one
- * configuration read between the sections that need it, and never throws for a
- * missing service or an unreadable file. The only two exceptions it surfaces are
- * a cancellation (`AbortError`) and an invalid profile name, which cannot
- * produce a meaningful snapshot.
- */
+
 export function createSnapshotCollector(options: SnapshotCollectorOptions = {}): SnapshotCollector {
   const now = options.now ?? (() => new Date())
 

@@ -1,20 +1,4 @@
-/**
- * The sync engine: every operation the settings page and the agent tools call.
- *
- * One engine instance owns the read/compute/write cycle and serializes mutating
- * operations through a single mutex, so a settings-page click and an agent tool
- * can never write the store at the same time.
- *
- * Notable invariants:
- *
- *  - a plan is always computed before anything changes, and a destructive plan
- *    or an unresolved conflict refuses to execute;
- *  - the store is only written for actions the plan actually contains, so a
- *    "backup" never deletes a remote item a pull would have added;
- *  - the local baseline is only advanced for items both sides now agree on,
- *    which is what keeps an unresolved difference visible on the next run.
- * @module engine/index
- */
+
 
 import { join } from 'node:path'
 import { SECTION_IDS } from '../types.js'
@@ -84,7 +68,7 @@ import { readSecrets } from '../collect/secrets.js'
 import type { CollectorServices, SnapshotCollector } from '../types.js'
 import type { ConfigStore, StateStore, StorePaths } from '../state/store.js'
 
-/** Everything the engine needs from the plugin entry. */
+
 export interface SyncEngineDeps {
   logger: SyncLogger
   configStore: ConfigStore
@@ -100,21 +84,21 @@ export interface SyncEngineDeps {
   env: NodeJS.ProcessEnv
   collector: SnapshotCollector
   services: CollectorServices
-  /** Build the active storage backend; throws `not-configured` when it is incomplete. */
+  
   createBackend: (config: SyncConfig) => SyncBackend
-  /** Called when the configuration changed so the scheduler can follow it. */
+  
   onConfigChanged?: (config: SyncConfig) => void
   now?: () => Date
 }
 
-/** Options shared by the read-only and mutating operations. */
+
 export interface PlanOptions {
   profile?: string | undefined
   refresh?: boolean | undefined
   signal?: AbortSignal | undefined
 }
 
-/** Options of a mutating operation. */
+
 export interface MutateOptions extends PlanOptions {
   confirmDestructive?: boolean | undefined
   resolutions?: import('../types.js').ConflictResolution[] | undefined
@@ -122,7 +106,7 @@ export interface MutateOptions extends PlanOptions {
   message?: string | undefined
 }
 
-/** A prepared operation: everything a plan needs, already read. */
+
 interface Prepared {
   config: SyncConfig
   state: LocalState
@@ -136,7 +120,7 @@ interface Prepared {
   secretsWarning: string | null
 }
 
-/** The engine surface used by the HTTP routes and the agent tools. */
+
 export interface SyncEngine {
   status(options?: PlanOptions): Promise<StatusView>
   saveConfig(input: unknown): Promise<SyncConfigView>
@@ -156,19 +140,19 @@ export interface SyncEngine {
   logs(options?: { limit?: number | undefined }): Promise<{ entries: LogEntry[] }>
   secretsStatus(options?: PlanOptions): Promise<SecretsStatusView>
   unlockSecrets(options: { passphrase?: string | undefined; signal?: AbortSignal | undefined }): Promise<{ ok: boolean; refCount: number; createdAt: string }>
-  /** Store the passphrase in the local `0600` file (the GUI-friendly source). */
+  
   setPassphrase(passphrase: string): Promise<{ stored: boolean; source: 'file' }>
-  /** Remove the local passphrase file. */
+  
   clearPassphrase(): Promise<{ stored: boolean }>
   inspectPlugin(spec: string): Promise<PluginInspectView>
   invalidate(): void
-  /** Whether an operation currently runs. */
+  
   busy(): boolean
-  /** Loaded configuration, for the scheduler. */
+  
   config(): Promise<SyncConfig>
 }
 
-/** Inventory summary the Plugins tab renders. */
+
 export interface InventoryView {
   profile: string
   plugins: Array<{
@@ -198,21 +182,17 @@ export interface InventoryView {
   }>
   secrets: { refs: number; records: number; encrypted: boolean }
   dsh: { files: number; entries: number; bundles: number }
-  /** Plugins that carry synchronized configuration. */
+  
   pluginConfigs: number
-  /**
-   * How many DeepSeek official/built-in bundles were left out of `plugins`.
-   * The inventory lists post-installed plugins only; the count keeps the page
-   * honest about what it is not showing.
-   */
+  
   hiddenOfficialPlugins: number
-  /** The profile's default model selection, when declared. */
+  
   defaultModel: { provider?: string; model?: string } | null
-  /** Non-fatal findings from the scan, safe to display. */
+  
   warnings: string[]
 }
 
-/** One rollback snapshot as the history tab lists it. */
+
 export interface SnapshotSummary {
   path: string
   createdAt: string
@@ -222,19 +202,19 @@ export interface SnapshotSummary {
   itemCount: number
 }
 
-/** Secrets presence view; values never cross this boundary. */
+
 export interface SecretsStatusView {
   stored: boolean
   createdAt?: string
   refCount?: number
   passphraseAvailable: boolean
-  /** Where the available passphrase came from; null when none is available. */
+  
   passphraseSource?: 'env' | 'file' | 'explicit' | null
   localRefs: string[]
   localRecords: string[]
 }
 
-/** A plugin spec inspection result. */
+
 export interface PluginInspectView {
   accepted: boolean
   kind?: string
@@ -243,10 +223,10 @@ export interface PluginInspectView {
   reason?: string
 }
 
-/** How fresh a cached read is considered, in milliseconds. */
+
 const CACHE_TTL_MS = 5_000
 
-/** Create the sync engine. */
+
 export function createEngine(deps: SyncEngineDeps): SyncEngine {
   const logger = deps.logger
   const now = deps.now ?? (() => new Date())
@@ -254,6 +234,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
 
   let snapshotCache: { snapshot: ProfileSnapshot; at: number } | null = null
   let storeCache: { contents: StoreContents; at: number } | null = null
+  let secretsCache: { key: string; payloadHash: string } | null = null
   let runningOperation: string | null = null
 
   const collect = async (config: SyncConfig, force = false): Promise<ProfileSnapshot> => {
@@ -303,19 +284,10 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     return profile
   }
 
-  /** Where the locally stored passphrase lives (a 0600 file, never synchronized). */
+  
   const passphraseFilePath = (): string => join(deps.paths.dataDir, 'passphrase')
 
-  /**
-   * Resolve the encryption passphrase.
-   *
-   * Order: an explicit one-off value (the unlock box), the configured
-   * environment variable, then the local passphrase file. The file exists
-   * because DSH refuses to accept a `DSH_*` (or `XDG_*`) variable from any
-   * `.env`, and a GUI-launched app has no shell environment to export into — so
-   * without it the only way to supply a passphrase would be `open --env` or
-   * `launchctl setenv`, which is a poor fit for a settings page.
-   */
+  
   const resolvePassphrase = async (
     config: SyncConfig,
     explicit?: string,
@@ -329,13 +301,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     return { value: '', source: null }
   }
 
-  /**
-   * Read the local secret payload, if the credentials store is readable.
-   *
-   * `candidateRefs` seeds discovery for environment-only references: the
-   * credential seam has no enumeration, so the provider `apiKeyEnv` names of
-   * the current snapshot are what tell us those references exist.
-   */
+  
   const readLocalSecrets = async (
     config: SyncConfig,
     candidateRefs: readonly string[] = [],
@@ -357,7 +323,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     }
   }
 
-  /** Build the envelope to compare/push, or null when secrets may not sync. */
+  
   const prepareSecrets = async (
     config: SyncConfig,
     remote: Map<SectionId, AnyRemoteSection>,
@@ -383,28 +349,35 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
       | undefined
     const remotePresent = remoteEntry !== undefined && remoteEntry.deleted !== true
 
-    // A pull never writes the store: the remote envelope is the input.
+    
     if (direction === 'pull') return { envelope: null, warning: null }
 
     if (remotePresent) {
+      const envelopeHash = sha256Json(toJson(remoteEntry.value))
+      const cacheKey = `${envelopeHash}\u0000${passphrase}`
       try {
-        const remotePayload = await decryptSecrets(remoteEntry.value, { passphrase })
-        if (sha256Json(toJson(remotePayload)) === sha256Json(toJson(payload))) {
-          // Identical content: hand back the remote envelope so the hash matches
-          // and no needless re-encryption shows up as a change.
+        let remotePayloadHash: string
+        if (secretsCache?.key === cacheKey) {
+          remotePayloadHash = secretsCache.payloadHash
+        } else {
+          const remotePayload = await decryptSecrets(remoteEntry.value, { passphrase })
+          remotePayloadHash = sha256Json(toJson(remotePayload))
+          secretsCache = { key: cacheKey, payloadHash: remotePayloadHash }
+        }
+        if (remotePayloadHash === sha256Json(toJson(payload))) {
           return { envelope: remoteEntry.value, warning: null }
         }
       } catch (error) {
-        // A device with the wrong passphrase must not overwrite the store: it
-        // cannot know whether its local payload is newer or emptier.
+        
+        
         return {
           envelope: null,
           warning: `无法用当前口令解开远程密钥包，本次不推送密钥 / cannot decrypt the remote secret envelope with this passphrase; secrets are not pushed: ${errorMessage(error)}`,
         }
       }
       if (direction === 'two-way') {
-        // Both sides differ and the documents cannot be merged: pull this run,
-        // push only on an explicit backup.
+        
+        
         return { envelope: null, warning: null }
       }
       if (!hasLocal) return { envelope: null, warning: null }
@@ -463,9 +436,9 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
       now,
     })
     if (prepared.secretsWarning !== null) plan.warnings.push(prepared.secretsWarning)
-    // Collector findings (a masked credential in a patch file, an unreadable
-    // config file, a plugin that could not be inspected) belong to the plan the
-    // user reviews, not only to the log.
+    
+    
+    
     for (const warning of prepared.snapshot.dsh.warnings) {
       if (!plan.warnings.includes(warning)) plan.warnings.push(warning)
     }
@@ -488,10 +461,10 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
       },
     })
 
-  // Restart reasons are per operation; the set is cleared when one starts.
+  
   const restartReasons = new Set<string>()
 
-  /** Execute a plan: pull locally, then push what the plan listed. */
+  
   const execute = async (prepared: Prepared, plan: SyncPlan, options: MutateOptions): Promise<OperationResult> => {
     const startedAt = now().toISOString()
     restartReasons.clear()
@@ -515,7 +488,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     const shouldRun = (action: PlanAction): boolean =>
       selected.size === 0 || selected.has(action.id) || selected.has(`${action.section}:${action.id}`)
 
-    // 1. Local side of the plan.
+    
     for (const action of plan.actions) {
       if (!isLocalAction(action.kind)) continue
       if (!shouldRun(action)) {
@@ -527,7 +500,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
       outcomes.push(outcome)
     }
 
-    // 2. Store side of the plan.
+    
     const pushActions = plan.actions.filter(action => isPushAction(action.kind) && shouldRun(action))
     const removals = plan.actions.filter(action => action.kind === 'remove-remote-item' && shouldRun(action))
     let revision: string | null = prepared.contents.revision
@@ -574,8 +547,8 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
         },
         signal: options.signal,
         rebuild: async fresh => {
-          // Another device wrote first: keep its untouched sections and only
-          // re-apply the actions this run planned.
+          
+          
           const merged: Partial<Record<SectionId, AnyRemoteSection>> = {}
           for (const section of Object.keys(sections) as SectionId[]) {
             const freshSection = fresh.profiles.get(prepared.profile)?.get(section)
@@ -605,7 +578,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
       }
     }
 
-    // 3. Baseline: only what both sides now agree on.
+    
     const refreshedSnapshot = await collect(prepared.config, true)
     const freshRemote = pushed ? await readFreshSections(prepared, revision) : prepared.remote
     const nextBaseline = buildBaseline(prepared.profile, refreshedSnapshot, freshRemote, revision, now().toISOString())
@@ -644,7 +617,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
   const restartReasonsToWarnings = (): string[] =>
     [...restartReasons].map(reason => `需要重启 DSH 生效 / restart DSH to apply: ${reason}`)
 
-  /** Read the sections that now exist in the store after a write. */
+  
   const readFreshSections = async (
     prepared: Prepared,
     revision: string | null,
@@ -755,9 +728,9 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
         pendingUploads,
         pendingDownloads,
         conflictCount: plan.conflicts.length,
-        // A warning is not an error: masking a credential or skipping an
-        // unreadable file is reported in its own list, so a healthy state stays
-        // "synced" with lastError null.
+        
+        
+        
         lastError: state.lastError,
         warnings: [...plan.warnings],
         sections,
@@ -870,10 +843,10 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     const active = assertProfile(profile)
     const snapshot = await collect(config, true)
     const secrets = await readLocalSecrets(config, snapshot.providers.map(provider => provider.apiKeyEnv ?? '').filter(name => name !== ''))
-    // The inventory is the list of what the user installed. DeepSeek's own
-    // built-in bundles are not something a user "installs" or synchronizes, so
-    // they are hidden here and only counted (mirroring the synchronized
-    // `plugins` section, which never contains them either).
+    
+    
+    
+    
     const listed = snapshot.plugins.filter(plugin => !isOfficialPlugin(plugin))
     const hiddenOfficial = snapshot.plugins.length - listed.length
     return {
@@ -1020,7 +993,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
       if (document.profile !== profile) {
         throw new SyncError('invalid-config', `快照属于 profile ${document.profile} / the snapshot belongs to another profile`)
       }
-      // Build a synthetic remote view from the snapshot and pull it.
+      
       const remote = new Map<SectionId, AnyRemoteSection>()
       for (const [section, items] of Object.entries(document.sections) as Array<[SectionId, Record<string, SnapshotItem>]>) {
         if (items === undefined) continue
@@ -1137,13 +1110,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     return { ok: true, refCount: payload.refs.length, createdAt: entry.value.createdAt }
   }
 
-  /**
-   * Store the passphrase in the local private file.
-   *
-   * This is the supported way to supply it on a GUI-launched app: no `.env`
-   * (DSH rejects `DSH_*` names there), no shell profile, no launch flags. The
-   * file is `0600` next to the plugin's state and never synchronized.
-   */
+  
   const setPassphrase = async (passphrase: string): Promise<{ stored: boolean; source: 'file' }> => {
     const value = passphrase.trim()
     if (value === '') throw new SyncError('passphrase-required', '口令不能为空 / the passphrase cannot be empty')
@@ -1175,6 +1142,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
   const invalidate = (): void => {
     snapshotCache = null
     storeCache = null
+    secretsCache = null
   }
 
   return {
@@ -1205,18 +1173,12 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
   }
 }
 
-/**
- * Whether a plugin is provided by DeepSeek itself.
- *
- * A built-in bundle ships with DSH (or is offered by the installation), so it is
- * not a post-installed plugin: it is never listed in the inventory and never
- * synchronized.
- */
+
 export function isOfficialPlugin(plugin: { builtIn?: boolean; origin?: string }): boolean {
   return plugin.builtIn === true || plugin.origin === 'official'
 }
 
-/** Whether one section is enabled by the configuration scopes. */
+
 export function sectionEnabled(config: SyncConfig, section: SectionId): boolean {
   switch (section) {
     case 'dsh-config':
@@ -1236,7 +1198,7 @@ export function sectionEnabled(config: SyncConfig, section: SectionId): boolean 
   }
 }
 
-/** Whether an action mutates this device. */
+
 export function isLocalAction(kind: PlanAction['kind']): boolean {
   return (
     kind === 'install-plugin' ||
@@ -1245,6 +1207,7 @@ export function isLocalAction(kind: PlanAction['kind']): boolean {
     kind === 'enable-plugin' ||
     kind === 'disable-plugin' ||
     kind === 'remove-plugin' ||
+    kind === 'remove-local-item' ||
     kind === 'write-plugin-config' ||
     kind === 'write-provider' ||
     kind === 'write-mcp' ||
@@ -1253,7 +1216,7 @@ export function isLocalAction(kind: PlanAction['kind']): boolean {
   )
 }
 
-/** Whether an action mutates the store. */
+
 export function isPushAction(kind: PlanAction['kind']): boolean {
   return (
     kind === 'push-plugin' ||
@@ -1265,7 +1228,7 @@ export function isPushAction(kind: PlanAction['kind']): boolean {
   )
 }
 
-/** Build the new section documents for the actions a plan contains. */
+
 function buildPushSections(input: {
   prepared: Prepared
   actions: PlanAction[]
@@ -1309,7 +1272,7 @@ function buildPushSections(input: {
   return sections
 }
 
-/** Reduce section documents to the compact snapshot shape. */
+
 function snapshotSections(
   sections: Partial<Record<SectionId, AnyRemoteSection>>,
 ): Partial<Record<SectionId, Record<string, SnapshotItem>>> {
@@ -1329,11 +1292,11 @@ function snapshotSections(
   return out
 }
 
-/** Rebuild one section against fresh store state after a concurrent write. */
+
 function rebuildSection(mine: AnyRemoteSection, fresh: AnyRemoteSection | undefined): AnyRemoteSection | null {
   if (fresh === undefined) return mine
-  // Keep this run's items, but start from the freshly read document so a
-  // concurrent device's other items are preserved.
+  
+  
   const freshItems = fresh.items as unknown as Record<string, RemoteItem<JsonValue>>
   const mineItems = mine.items as unknown as Record<string, RemoteItem<JsonValue>>
   return {
@@ -1343,7 +1306,7 @@ function rebuildSection(mine: AnyRemoteSection, fresh: AnyRemoteSection | undefi
   } as unknown as AnyRemoteSection
 }
 
-/** Build the device snapshot document stored under `devices/`. */
+
 function buildDeviceDocument(
   device: DeviceInfo,
   snapshot: ProfileSnapshot,
@@ -1358,7 +1321,7 @@ function buildDeviceDocument(
   }
 }
 
-/** Compute the local baseline from the state both sides now agree on. */
+
 function buildBaseline(
   profile: string,
   snapshot: ProfileSnapshot,
@@ -1376,10 +1339,10 @@ function buildBaseline(
     for (const id of ids) {
       const localItem = local.get(id)
       if (localItem === undefined) {
-        // A store value this device has not applied yet must NOT enter the
-        // baseline: otherwise the next run would read "local absent + baseline
-        // present" as a local deletion and record a tombstone for an item this
-        // device never had.
+        
+        
+        
+        
         continue
       }
       const remoteItem = remoteItems.get(id)
@@ -1391,7 +1354,7 @@ function buildBaseline(
   return { profile, revision, updatedAt, sections }
 }
 
-/** Count the items one snapshot document holds. */
+
 function countSnapshotItems(document: { sections: Partial<Record<SectionId, Record<string, SnapshotItem>>> }): number {
   let count = 0
   for (const items of Object.values(document.sections)) {
@@ -1400,7 +1363,7 @@ function countSnapshotItems(document: { sections: Partial<Record<SectionId, Reco
   return count
 }
 
-/** Default commit subject for a plan. */
+
 function defaultMessage(plan: SyncPlan): string {
   const pushes = plan.actions.filter(action => isPushAction(action.kind)).length
   const removals = plan.actions.filter(action => action.kind === 'remove-remote-item').length
@@ -1408,12 +1371,7 @@ function defaultMessage(plan: SyncPlan): string {
   return `${TITLE_EN}: ${verb} ${pushes} item(s)${removals === 0 ? '' : `, ${removals} removal(s)`} from ${plan.profile}`
 }
 
-/**
- * Merge a raw configuration patch (from the settings page) over the stored one.
- *
- * The page sends the complete object it renders, but a stale page must not erase
- * a field it did not know about, so only known keys are taken.
- */
+
 function mergeRawConfig(current: SyncConfig, input: unknown): SyncConfig {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) return current
   const raw = input as Partial<SyncConfig>
@@ -1433,8 +1391,8 @@ function mergeRawConfig(current: SyncConfig, input: unknown): SyncConfig {
   return merged
 }
 
-/** Re-exported so the plugin entry can describe what it loaded. */
+
 export const ENGINE_TITLES = { zh: TITLE_ZH, en: TITLE_EN } as const
 
-/** Exported for tests. */
+
 export { parseContents, hashOf, asConfigFile }

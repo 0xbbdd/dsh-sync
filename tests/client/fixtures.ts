@@ -1,9 +1,4 @@
-/**
- * Shared fixtures for the DOM-free client tests.
- *
- * Not a test file itself: `vitest.config.ts` only collects `*.test.ts`, and
- * `tsconfig.client.json` typechecks this module together with the tests.
- */
+
 
 import type {
   ConflictInfo,
@@ -13,7 +8,7 @@ import type {
   SyncPlan,
 } from '../../src/types.js'
 
-/** Every section id, so exclusion maps can be built completely. */
+
 export const SECTION_IDS: readonly SectionId[] = [
   'dsh-config',
   'providers',
@@ -23,7 +18,7 @@ export const SECTION_IDS: readonly SectionId[] = [
   'mcp',
 ]
 
-/** An empty per-section exclusion map. */
+
 export function emptyExcluded(): Record<SectionId, string[]> {
   return {
     'dsh-config': [],
@@ -35,7 +30,7 @@ export function emptyExcluded(): Record<SectionId, string[]> {
   }
 }
 
-/** A complete `SyncConfigView` with non-secret defaults. */
+
 export function makeConfigView(patch: Partial<SyncConfigView> = {}): SyncConfigView {
   return {
     backendKind: 'git',
@@ -103,7 +98,7 @@ export function makeConfigView(patch: Partial<SyncConfigView> = {}): SyncConfigV
   }
 }
 
-/** One plan action. */
+
 export function makeAction(patch: Partial<PlanAction> = {}): PlanAction {
   return {
     kind: 'install-plugin',
@@ -116,7 +111,7 @@ export function makeAction(patch: Partial<PlanAction> = {}): PlanAction {
   }
 }
 
-/** One conflict. */
+
 export function makeConflict(patch: Partial<ConflictInfo> = {}): ConflictInfo {
   return {
     section: 'plugins',
@@ -128,7 +123,7 @@ export function makeConflict(patch: Partial<ConflictInfo> = {}): ConflictInfo {
   }
 }
 
-/** A complete `SyncPlan`. */
+
 export function makePlan(patch: Partial<SyncPlan> = {}): SyncPlan {
   return {
     direction: 'two-way',

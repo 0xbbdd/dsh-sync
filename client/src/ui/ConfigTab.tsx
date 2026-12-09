@@ -1,13 +1,4 @@
-/**
- * Config tab: the storage backend, its credential sources, the synchronized
- * profiles and sections, and the automatic-sync policy.
- *
- * The tab is fully controlled: `Page` owns the form state so an unsaved edit
- * survives a tab switch and a background status poll never overwrites it.
- * Secret fields are write-only — they start empty (the Host blanks them in
- * every response) and an empty value means "keep what is stored".
- * @module ui/ConfigTab
- */
+
 
 import type { ReactElement } from 'react'
 import type {
@@ -34,8 +25,6 @@ import {
   Banner,
   Button,
   Card,
-  Checkbox,
-  Empty,
   Field,
   Loading,
   NumberInput,
@@ -45,7 +34,7 @@ import {
   TextInput,
 } from './controls'
 
-/** The six section switches, in the order the cards list them. */
+
 const SCOPE_ITEMS: ReadonlyArray<{ key: keyof SectionScopes; labelKey: string; hintKey?: string }> = [
   { key: 'dshConfig', labelKey: 'sectionDshConfig' },
   { key: 'providers', labelKey: 'sectionProviders' },
@@ -55,7 +44,7 @@ const SCOPE_ITEMS: ReadonlyArray<{ key: keyof SectionScopes; labelKey: string; h
   { key: 'mcp', labelKey: 'sectionMcp' },
 ]
 
-/** Props for {@link ConfigTab}. */
+
 export interface ConfigTabProps {
   t: Translate
   view: SyncConfigView | null
@@ -70,7 +59,6 @@ export interface ConfigTabProps {
   onGit: (patch: Partial<GitFormFields>) => void
   onWebdav: (patch: Partial<WebdavFormFields>) => void
   onS3: (patch: Partial<S3FormFields>) => void
-  onProfile: (profile: string) => void
   onScope: (key: keyof SectionScopes, value: boolean) => void
   onAuto: (patch: Partial<AutoSyncConfig>) => void
   onDeviceName: (value: string) => void
@@ -80,7 +68,7 @@ export interface ConfigTabProps {
   onSaveAuto: () => void
 }
 
-/** One label/control row with its hint. */
+
 function Row(props: { id: string; label: string; hint?: string; children: ReactElement }): ReactElement {
   return (
     <div className="dcs-formRow">
@@ -95,7 +83,7 @@ function Row(props: { id: string; label: string; hint?: string; children: ReactE
   )
 }
 
-/** Git backend fields. */
+
 function GitFields(props: {
   t: Translate
   form: ConfigForm
@@ -185,7 +173,7 @@ function GitFields(props: {
   )
 }
 
-/** WebDAV backend fields. */
+
 function WebdavFields(props: {
   t: Translate
   form: ConfigForm
@@ -247,7 +235,7 @@ function WebdavFields(props: {
   )
 }
 
-/** S3 backend fields. */
+
 function S3Fields(props: {
   t: Translate
   form: ConfigForm
@@ -355,7 +343,7 @@ function S3Fields(props: {
   )
 }
 
-/** Render the config tab. */
+
 export function ConfigTab(props: ConfigTabProps): ReactElement {
   const { t, view, form } = props
 
@@ -474,28 +462,7 @@ export function ConfigTab(props: ConfigTabProps): ReactElement {
               <label htmlFor="dcs-profiles-group">{t('configProfiles')}</label>
             </span>
             <div className="dcs-formRowControl">
-              <div className="dcs-checkRowGroup" id="dcs-profiles-group" role="group" aria-label={t('configProfiles')}>
-                {view.availableProfiles.length === 0 ? (
-                  <Empty text={t('configNoProfiles')} />
-                ) : (
-                  view.availableProfiles.map((profile, index) => (
-                    <Checkbox
-                      key={profile}
-                      id={`dcs-profile-${index}`}
-                      checked={form.profiles.includes(profile)}
-                      onChange={() => {
-                        props.onProfile(profile)
-                      }}
-                      disabled={props.saving || profile === view.activeProfile}
-                      label={
-                        profile === view.activeProfile
-                          ? `${profile} (${t('configActiveProfile')})`
-                          : profile
-                      }
-                    />
-                  ))
-                )}
-              </div>
+              <span className="dcs-hint dcs-mono">{view.activeProfile}</span>
               <span className="dcs-formRowHint">{t('configProfilesHint')}</span>
             </div>
           </div>

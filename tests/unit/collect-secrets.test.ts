@@ -1,10 +1,4 @@
-/**
- * Collector tests: the secret slice.
- *
- * These tests care about two things in equal measure: that the parsed payload
- * round-trips, and that no secret value leaks into a warning, a log line, an
- * error message or a record that is not the payload itself.
- */
+
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { stat } from 'node:fs/promises'
@@ -39,7 +33,7 @@ const SECRETS = {
   grant: 'rk-grant-secret-CCCCCCCC3333',
 }
 
-/** A credentials document in the version-1 layout DSH writes. */
+
 function credentialsText(): string {
   return [
     'version: 1',
@@ -60,7 +54,7 @@ function credentialsText(): string {
   ].join('\n')
 }
 
-/** The values a payload carries; used only for assertions. */
+
 function payloadValues(payload: SecretsPayload): Record<string, string> {
   return payload.values
 }
@@ -139,7 +133,7 @@ describe('readSecrets', () => {
     ])
     expect(result.payload.records[0]?.payload).toEqual({ version: 1, secret: SECRETS.grant })
 
-    // Reference records and warnings never carry a value.
+    
     const nonPayload = JSON.stringify({ refs: result.payload.refs, warnings: result.warnings })
     for (const value of Object.values(SECRETS)) {
       expect(nonPayload).not.toContain(value)
@@ -161,7 +155,7 @@ describe('readSecrets', () => {
     const envRef = result.payload.refs.find(ref => ref.ref === 'ENV_ONLY_KEY')
     expect(envRef?.source).toBe('environment')
     expect(result.payload.values['ENV_ONLY_KEY']).toBeUndefined()
-    // The store value wins for a reference that exists in both layers.
+    
     expect(result.payload.values['DEEPSEEK_API_KEY']).toBe(SECRETS.deepseek)
     expect(JSON.stringify(result.payload.refs)).not.toContain('env-secret-value-never-must-leak')
   })
@@ -243,7 +237,7 @@ describe('writeSecrets', () => {
     expect(result.updatedRefs).toEqual(['NEW_REF'])
     expect(result.updatedRecords).toEqual(['svc/token'])
     expect(result.skipped).toContain('ENV_ONLY')
-    // No warning, list or payload carries a value.
+    
     expect(JSON.stringify(result)).not.toContain('new-secret-value-9999')
     expect(JSON.stringify(result)).not.toContain('grant-secret-payload')
 
@@ -270,7 +264,7 @@ describe('writeSecrets', () => {
     const mode = (await stat(path)).mode & 0o777
     expect(mode).toBe(0o600)
     const reread = await readSecrets({ dshHome: home.root })
-    // An environment-only reference has no stored value, so nothing is written.
+    
     expect(reread.payload.refs.map(ref => ref.ref)).toEqual(['NEW_REF'])
     expect(reread.payload.refs[0]?.source).toBe('store')
   })
@@ -296,7 +290,7 @@ describe('writeSecrets', () => {
     expect(result.updatedRefs).toEqual(['NEW_REF'])
     expect(result.updatedRecords).toEqual(['svc/token'])
     expect(result.skipped).toContain('ENV_ONLY')
-    // The value reached the seam, never a log line.
+    
     const serialized = JSON.stringify(result)
     expect(serialized).not.toContain('new-secret-value-9999')
   })

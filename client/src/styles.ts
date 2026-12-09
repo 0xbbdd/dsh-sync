@@ -1,19 +1,6 @@
-/**
- * Scoped stylesheet for the settings section.
- *
- * It is rendered as a `<style>` element INSIDE the page root by `Page`, so
- * unmounting the section removes it too: no global style is left behind and no
- * `document.head` write happens from plugin code. Every rule is prefixed
- * `dcs-`, so it cannot collide with host or other-plugin classes.
- *
- * Color rules: every color is a `--dsw-alias-*` theme token, so light/dark
- * follows the host palette with no client-side theme detection; each `var()`
- * carries the light-mode literal as its fallback. Fonts, spacing, radii, and
- * layout use literals because they are not colors.
- * @module styles
- */
 
-/** The page stylesheet, as one constant string. */
+
+
 export const CSS = `
 .dcs-root [hidden] {
   display: none !important;

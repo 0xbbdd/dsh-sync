@@ -1,14 +1,4 @@
-/**
- * The page's whole widget vocabulary.
- *
- * The project deliberately imports no Harness UI primitives: a value import
- * from `@deepseek-ai/dsh-client-ui-*` would drag host internals into the client
- * bundle. Instead every control here is a plain HTML element using the `dcs-`
- * classes from `styles.ts`, native semantics (label/for, real checkboxes, a
- * `role="switch"` button, a `radiogroup` segmented control) and theme-token
- * colors only, so the section looks native in light and dark.
- * @module ui/controls
- */
+
 
 import { useRef } from 'react'
 import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactElement, ReactNode } from 'react'
@@ -28,7 +18,7 @@ const BANNER_CLASS: Record<Tone, string> = {
   error: 'dcs-bannerError',
 }
 
-/** One settings card: heading, optional description and trailing controls. */
+
 export function Card(props: {
   title: string
   description?: string
@@ -50,10 +40,10 @@ export function Card(props: {
   )
 }
 
-/** Button variants; `primary` is the card's one call to action. */
+
 export type ButtonVariant = 'default' | 'primary' | 'danger'
 
-/** A plain button; `loading` shows a spinner and marks the control busy. */
+
 export function Button(props: {
   children: ReactNode
   onClick?: () => void
@@ -85,7 +75,7 @@ export function Button(props: {
   )
 }
 
-/** Inline text button, used for retry links. */
+
 export function LinkButton(props: {
   children: ReactNode
   onClick: () => void
@@ -98,7 +88,7 @@ export function LinkButton(props: {
   )
 }
 
-/** A status pill. */
+
 export function Badge(props: { tone: Tone; children: ReactNode; title?: string }): ReactElement {
   return (
     <span className={`dcs-badge ${TONE_CLASS[props.tone]}`} title={props.title}>
@@ -107,7 +97,7 @@ export function Badge(props: { tone: Tone; children: ReactNode; title?: string }
   )
 }
 
-/** An inline message strip; errors are announced assertively. */
+
 export function Banner(props: { tone: Tone; children: ReactNode }): ReactElement {
   const classes = ['dcs-banner']
   if (BANNER_CLASS[props.tone] !== '') classes.push(BANNER_CLASS[props.tone])
@@ -123,7 +113,7 @@ export function Banner(props: { tone: Tone; children: ReactNode }): ReactElement
   )
 }
 
-/** Label + control + optional hint, stacked. */
+
 export function Field(props: {
   id: string
   label: string
@@ -142,7 +132,7 @@ export function Field(props: {
   )
 }
 
-/** Text input; `type="password"` gives a write-only secret field. */
+
 export function TextInput(props: {
   id: string
   value: string
@@ -174,7 +164,7 @@ export function TextInput(props: {
   )
 }
 
-/** Number input bound to a numeric value, clamped to [min, max]. */
+
 export function NumberInput(props: {
   id: string
   value: number
@@ -204,7 +194,7 @@ export function NumberInput(props: {
   )
 }
 
-/** Native select. */
+
 export function Select<T extends string>(props: {
   id: string
   value: T
@@ -234,13 +224,7 @@ export function Select<T extends string>(props: {
   )
 }
 
-/**
- * Segmented single-choice control.
- *
- * Native buttons in a `role="radiogroup"`: every option is tabbable, Space and
- * Enter activate it, and Arrow keys move the choice (the usual radiogroup
- * keyboard contract) without a pointer.
- */
+
 export function Segmented<T extends string>(props: {
   label: string
   value: T
@@ -293,11 +277,7 @@ export function Segmented<T extends string>(props: {
   )
 }
 
-/**
- * Inline switch row: label and hint on the left, a `role="switch"` button on
- * the right. The control is a real button, so Space/Enter work and the checked
- * state is exposed through `aria-checked`.
- */
+
 export function Switch(props: {
   label: string
   hint?: string
@@ -326,7 +306,7 @@ export function Switch(props: {
   )
 }
 
-/** A native checkbox with an accessible name. */
+
 export function Checkbox(props: {
   id?: string
   checked: boolean
@@ -353,7 +333,7 @@ export function Checkbox(props: {
   )
 }
 
-/** Label/value grid used by status panels. */
+
 export function KeyValue(props: {
   items: ReadonlyArray<{ label: string; value: ReactNode; wrap?: boolean }>
 }): ReactElement {
@@ -369,7 +349,7 @@ export function KeyValue(props: {
   )
 }
 
-/** Loading line; `role="status"` so assistive tech announces it once. */
+
 export function Loading(props: { text: string }): ReactElement {
   return (
     <p className="dcs-loading" role="status" aria-live="polite">
@@ -379,7 +359,7 @@ export function Loading(props: { text: string }): ReactElement {
   )
 }
 
-/** Empty-state line. */
+
 export function Empty(props: { text: string }): ReactElement {
   return <p className="dcs-empty">{props.text}</p>
 }

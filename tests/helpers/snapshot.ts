@@ -1,10 +1,4 @@
-/**
- * Snapshot fixtures for the engine tests.
- *
- * A `ProfileSnapshot` is the only input the plan builder takes, so tests can
- * describe a device declaratively instead of building a fake DSH home.
- * @module tests/helpers/snapshot
- */
+
 
 import type {
   ConfigFileRecord,
@@ -19,14 +13,14 @@ import type {
 import { SCHEMA_VERSION } from '../../src/types.js'
 import { sha256Text } from '../../src/core/hash.js'
 
-/** One file a fixture should contain. */
+
 export interface ConfigFileInput {
   path: string
   content: string
   kind?: ConfigFileRecord['kind']
 }
 
-/** Options of {@link makeSnapshot}. */
+
 export interface SnapshotInput {
   profile?: string
   files?: ConfigFileInput[]
@@ -37,7 +31,7 @@ export interface SnapshotInput {
   deviceName?: string
 }
 
-/** A fixed device for deterministic tests. */
+
 export function testDevice(name = 'test-device'): DeviceInfo {
   return {
     id: 'dev_test0000000000000000',
@@ -49,7 +43,7 @@ export function testDevice(name = 'test-device'): DeviceInfo {
   }
 }
 
-/** Build one configuration file record. */
+
 export function makeConfigFile(input: ConfigFileInput): ConfigFileRecord {
   return {
     path: input.path,
@@ -60,7 +54,7 @@ export function makeConfigFile(input: ConfigFileInput): ConfigFileRecord {
   }
 }
 
-/** Build a whole snapshot from terse inputs. */
+
 export function makeSnapshot(input: SnapshotInput = {}): ProfileSnapshot {
   const profile = input.profile ?? 'desktop'
   const files = (input.files ?? [

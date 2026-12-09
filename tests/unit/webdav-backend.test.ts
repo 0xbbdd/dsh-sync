@@ -1,12 +1,4 @@
-/**
- * WebDAV backend tests against a small in-process WebDAV server.
- *
- * The server emulates exactly the subset the backend uses (PROPFIND Depth
- * 0/1, GET, PUT, DELETE, MKCOL) with strong ETags, conditional
- * `If-Match`/`If-None-Match` handling and the status codes that matter for the
- * error mapping (401, 404, 409, 412). It is deterministic and never touches the
- * network beyond the loopback interface.
- */
+
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -19,19 +11,19 @@ import { createNullLogger } from '../../src/core/logger.js'
 import { SyncError } from '../../src/core/errors.js'
 import type { CommitTrailers, SyncBackend, WebdavBackendConfig } from '../../src/types.js'
 
-/** A document held by the fake server. */
+
 interface DavDocument {
   bytes: Buffer
   etag: string
 }
 
-/** Request log kept by the fake server for assertions. */
+
 interface RecordedRequest {
   method: string
   path: string
 }
 
-/** Percent-encode one path segment for a `multistatus` href. */
+
 function encodeHrefPath(path: string): string {
   return path
     .split('/')
@@ -39,7 +31,7 @@ function encodeHrefPath(path: string): string {
     .join('/')
 }
 
-/** Decode a request URL path into collection/document form (no trailing slash). */
+
 function decodePath(pathname: string): string {
   let decoded: string
   try {
@@ -54,14 +46,14 @@ function decodePath(pathname: string): string {
   return decoded === '' ? '/' : decoded
 }
 
-/** Parent collection path of a decoded path. */
+
 function parentOf(path: string): string {
   const index = path.lastIndexOf('/')
   if (index <= 0) return '/'
   return path.slice(0, index)
 }
 
-/** Escape text for an XML document. */
+
 function xmlEscape(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -70,20 +62,20 @@ function xmlEscape(value: string): string {
     .replace(/"/g, '&quot;')
 }
 
-/** Small in-memory WebDAV server with strong ETags. */
+
 class FakeDavServer {
   readonly collections = new Set<string>(['/dav'])
   readonly documents = new Map<string, DavDocument>()
   readonly requests: RecordedRequest[] = []
   expectedAuthorization: string | null = null
   putCount = 0
-  /** Forces the next PUT to answer 412, emulating a precondition race. */
+  
   failNextPutWith412 = false
 
   private server: Server | null = null
   private origin = ''
 
-  /** Start listening on an ephemeral loopback port. */
+  
   async start(): Promise<string> {
     this.server = createServer((request, response) => {
       void this.handle(request, response)
@@ -95,7 +87,7 @@ class FakeDavServer {
     return this.origin
   }
 
-  /** Stop listening and drop every connection. */
+  
   async stop(): Promise<void> {
     const server = this.server
     if (server === null) return
@@ -104,19 +96,19 @@ class FakeDavServer {
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
 
-  /** Place a document directly, as an external device would. */
+  
   seedDocument(collectionPath: string, name: string, content: string): void {
     const path = `${collectionPath}/${name}`.replace(/\/+/g, '/')
     this.collections.add(collectionPath)
     this.documents.set(path, { bytes: Buffer.from(content, 'utf8'), etag: this.etagOf(content) })
   }
 
-  /** Compute the ETag this server would publish for some bytes. */
+  
   etagOf(content: string | Buffer): string {
     return `"${Buffer.from(content).toString('base64url')}"`
   }
 
-  /** Request handling of the emulated server. */
+  
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const body = await new Promise<Buffer>(resolve => {
       const chunks: Buffer[] = []
@@ -154,7 +146,7 @@ class FakeDavServer {
     }
   }
 
-  /** One `multistatus` response. */
+  
   private writeMultistatus(response: ServerResponse, includes: Array<{ path: string; collection: boolean }>): void {
     const parts: string[] = []
     for (const item of includes) {
@@ -288,7 +280,7 @@ class FakeDavServer {
   }
 }
 
-/** Canonical trailers of one write. */
+
 function trailers(overrides: Partial<CommitTrailers> = {}): CommitTrailers {
   return {
     operation: 'backup',
@@ -442,14 +434,14 @@ describe('webdav backend', () => {
       }),
     ).rejects.toMatchObject({ code: 'conflict' })
     expect(server.putCount).toBe(putsBefore)
-    // The store is untouched and still readable at its original revision.
+    
     const snapshot = await backend.read()
     expect(snapshot.revision).toBe(first.revision)
   })
 
   it('surfaces a 412 from a concurrent modification as a conflict', async () => {
     const first = await writeTwoFiles()
-    // Another device replaces one document between our read and our write.
+    
     server.seedDocument('/dav/store/profiles/desktop', 'plugins.json', '{"plugins":["other-device"]}')
     await expect(
       backend.write({
@@ -469,8 +461,8 @@ describe('webdav backend', () => {
     const first = await writeTwoFiles()
     const snapshot = await backend.read()
     expect(snapshot.revision).toBe(first.revision)
-    // The store content is still the revision that was read, but the server
-    // rejects the PUT as if another writer had just won the race.
+    
+    
     server.failNextPutWith412 = true
     await expect(
       backend.write({

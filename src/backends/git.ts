@@ -1,30 +1,4 @@
-/**
- * Git storage backend.
- *
- * The synchronized store lives in one directory (`options.storePath`) of a
- * branch in a Git repository. A local clone under `options.workDir` is a
- * **cache**: every read and every write starts by fetching the remote branch
- * and hard-resetting the work tree to it, so an interrupted earlier run can
- * never leak into a later one.
- *
- * Invariants this module owns:
- *
- * - **No credential ever reaches argv, the log or an error message.** HTTPS
- *   tokens are handed to Git through a throwaway credential helper registered
- *   in `GIT_CONFIG_*` environment variables, which the helper script reads from
- *   its own environment; the token therefore never appears in `ps`, in a shell
- *   history, or in captured output (which is redacted anyway).
- * - **Pushes never force.** `expectedRevision` is the commit the caller read:
- *   if the remote has moved since, the write fails with
- *   {@link SyncError} code `conflict` and the engine re-reads and re-merges.
- *   That is the only safe behaviour: re-applying this run's documents on top of
- *   a newer remote would silently overwrite items another device just added.
- * - **Writes are one commit.** Files are written atomically, deletions are
- *   applied first, `git add -A` stages exactly the resulting tree, and nothing
- *   is committed when the tree is already identical.
- *
- * @module backends/git
- */
+
 
 import { spawn } from 'node:child_process'
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
@@ -48,39 +22,30 @@ import type {
 } from '../types.js'
 import type { BackendOptions, GitTokenCredentials } from './index.js'
 
-/** Largest amount of stdout/stderr retained for one Git command (per stream). */
+
 export const MAX_CAPTURED_OUTPUT_BYTES = 1024 * 1024
 
-/** Exit code reported when a command was killed after its timeout. */
+
 export const GIT_TIMEOUT_EXIT_CODE = 124
 
-/** Default per-command timeout in milliseconds. */
+
 export const DEFAULT_GIT_TIMEOUT_MS = 120_000
 
-/**
- * POSIX `sh` snippet registered as `credential.helper`.
- *
- * Git executes it for `get`; it reads the credentials from its environment at
- * that moment, so neither the token nor its base64 form is part of any argv.
- */
+
 export const TOKEN_CREDENTIAL_HELPER =
   `!f() { printf '%s\\n' "username=$DSH_SYNC_GIT_USER" "password=$DSH_SYNC_GIT_TOKEN"; }; f`
 
-/** Environment variable holding the HTTPS username for {@link TOKEN_CREDENTIAL_HELPER}. */
+
 export const CREDENTIAL_USER_ENV = 'DSH_SYNC_GIT_USER'
 
-/** Environment variable holding the HTTPS token for {@link TOKEN_CREDENTIAL_HELPER}. */
+
 export const CREDENTIAL_TOKEN_ENV = 'DSH_SYNC_GIT_TOKEN'
 
-/** Canonical trailer names written into the commit body. */
-/**
- * Work directories are shared between backend instances (one is created per
- * operation), so serialization has to be process-wide: two concurrent reads of
- * the same cache would otherwise race on `git remote`, `fetch` and `reset`.
- */
+
+
 const workDirQueues = new Map<string, Promise<unknown>>()
 
-/** Run one task exclusively for a work directory. */
+
 async function withWorkDirLock<T>(workDir: string, task: () => Promise<T>): Promise<T> {
   const key = resolve(workDir)
   const previous = workDirQueues.get(key) ?? Promise.resolve()
@@ -106,14 +71,14 @@ const TRAILER_NAMES: Readonly<Record<string, string>> = {
   itemCount: 'Item-Count',
 }
 
-/** One captured output stream with a hard byte cap. */
+
 interface Capture {
   chunks: Buffer[]
   bytes: number
   truncated: boolean
 }
 
-/** Outcome of one Git invocation. */
+
 interface GitRunResult {
   code: number
   stdout: string
@@ -122,14 +87,14 @@ interface GitRunResult {
   timedOut: boolean
 }
 
-/** Options of one Git invocation. */
+
 interface GitRunOptions {
   cwd?: string
   env?: Record<string, string>
   signal?: AbortSignal
 }
 
-/** Git errors that mean "Git wanted credentials and could not get them". */
+
 const AUTH_FAILURE_PATTERNS: readonly RegExp[] = [
   /authentication failed/i,
   /could not read (?:username|password)/i,
@@ -143,7 +108,7 @@ const AUTH_FAILURE_PATTERNS: readonly RegExp[] = [
   /\b403 forbidden\b/i,
 ]
 
-/** Git errors caused by the network rather than by the repository contents. */
+
 const NETWORK_FAILURE_PATTERNS: readonly RegExp[] = [
   /could not resolve host/i,
   /could not resolve proxy/i,
@@ -163,7 +128,7 @@ const NETWORK_FAILURE_PATTERNS: readonly RegExp[] = [
   /unexpected disconnect while reading sideband packet/i,
 ]
 
-/** Git errors that mean the repository or branch does not exist. */
+
 const NOT_FOUND_PATTERNS: readonly RegExp[] = [
   /repository .* not found/i,
   /does not appear to be a git repository/i,
@@ -174,7 +139,7 @@ const NOT_FOUND_PATTERNS: readonly RegExp[] = [
   /repository not found/i,
 ]
 
-/** Log at debug level without ever letting a logger failure break a command. */
+
 function safeLog(logger: SyncLogger, message: string, details?: JsonValue): void {
   try {
     if (details === undefined) logger.debug(redactText(message))
@@ -184,7 +149,7 @@ function safeLog(logger: SyncLogger, message: string, details?: JsonValue): void
   }
 }
 
-/** Append one chunk to a capture while enforcing its byte cap. */
+
 function captureChunk(capture: Capture, chunk: Buffer, limit: number): void {
   if (capture.bytes >= limit) {
     capture.truncated = true
@@ -201,13 +166,13 @@ function captureChunk(capture: Capture, chunk: Buffer, limit: number): void {
   }
 }
 
-/** Materialize a capture as UTF-8 text. */
+
 function captureText(capture: Capture): string {
   const text = Buffer.concat(capture.chunks).toString('utf8')
   return capture.truncated ? `${text}\n[output truncated]` : text
 }
 
-/** Render captured stderr as a short, redacted, single-line detail. */
+
 function summarizeGitFailure(stderr: string): string {
   const lines = redactText(stderr)
     .split(/\r?\n/)
@@ -222,12 +187,12 @@ function summarizeGitFailure(stderr: string): string {
   return cleaned.length > 400 ? `${cleaned.slice(0, 400)}…` : cleaned
 }
 
-/** Append a detail clause only when a detail exists. */
+
 function withDetail(message: string, detail: string): string {
   return detail === '' ? message : `${message}: ${detail}`
 }
 
-/** Map captured Git output to one of this plugin's error codes. */
+
 export function classifyGitFailure(stderr: string, timedOut: boolean): SyncError {
   const safe = redactText(stderr)
   const detail = summarizeGitFailure(safe)
@@ -246,26 +211,19 @@ export function classifyGitFailure(stderr: string, timedOut: boolean): SyncError
   return new SyncError('internal', withDetail('Git 命令失败 / git command failed', detail))
 }
 
-/** Sanitize one trailer value to a single short line. */
+
 function sanitizeTrailerValue(value: string): string {
   const line = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()
   return line.length > 500 ? line.slice(0, 500) : line
 }
 
-/** Sanitize one trailer key; unknown keys are dropped unless they are valid. */
+
 function sanitizeTrailerKey(key: string): string {
   const canonical = TRAILER_NAMES[key] ?? key
   return /^[A-Za-z][A-Za-z0-9-]{0,40}$/.test(canonical) ? canonical : ''
 }
 
-/**
- * Format the trailer paragraph of a commit.
- *
- * `CommitTrailers` property names are mapped onto their documented trailer
- * names (`deviceId` → `Device-Id`, ...) and one `Key: value` line is emitted per
- * trailer, so `git interpret-trailers` and {@link parseCommitTrailers} both
- * understand the result.
- */
+
 export function formatCommitTrailers(trailers: CommitTrailers): string {
   const lines: string[] = []
   const written = new Set<string>()
@@ -287,22 +245,17 @@ export function formatCommitTrailers(trailers: CommitTrailers): string {
   return lines.join('\n')
 }
 
-/**
- * Parse a commit body's trailer paragraph.
- *
- * Tolerates a missing paragraph, blank lines at either end and unknown trailer
- * keys; keys are lower-cased so `Device-Id` and `device-id` both read back.
- */
+
 export function parseCommitTrailers(body: string): Record<string, string> {
   const trailers: Record<string, string> = {}
   if (typeof body !== 'string' || body === '') return trailers
   const lines = body.split(/\r?\n/)
   while (lines.length > 0 && (lines[lines.length - 1] ?? '').trim() === '') lines.pop()
   while (lines.length > 0 && (lines[0] ?? '').trim() === '') lines.shift()
-  // A trailer block counts only when it is the last paragraph, separated from
-  // the subject by a blank line. A body that consists of nothing but trailer
-  // lines is accepted too, so `parseCommitTrailers(formatCommitTrailers(x))`
-  // round-trips without the caller having to add the separator.
+  
+  
+  
+  
   let start = -1
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     if ((lines[index] ?? '').trim() === '') {
@@ -325,7 +278,7 @@ export function parseCommitTrailers(body: string): Record<string, string> {
   return trailers
 }
 
-/** Parse `git log` output produced with {@link HISTORY_FORMAT}. */
+
 export function parseHistoryLog(stdout: string): HistoryEntry[] {
   const entries: HistoryEntry[] = []
   for (const rawRecord of stdout.split('\x1e')) {
@@ -362,13 +315,13 @@ export function parseHistoryLog(stdout: string): HistoryEntry[] {
   return entries
 }
 
-/** Git `--format` string used by the history reader (`\x1e` ends each record). */
+
 export const HISTORY_FORMAT = '%H%x00%h%x00%aI%x00%an%x00%s%x00%B%x1e'
 
-/** Strip any userinfo from a repository URL, for display only. */
+
 function displayRepoUrl(repoUrl: string): string {
-  // scp-like `user@host:path`: the user is part of SSH addressing, not a secret,
-  // but it is still unnecessary in a UI string.
+  
+  
   const scp = /^([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+):(.+)$/.exec(repoUrl)
   if (scp !== null) return `${scp[2] ?? ''}:${scp[3] ?? ''}`
   try {
@@ -383,7 +336,7 @@ function displayRepoUrl(repoUrl: string): string {
   }
 }
 
-/** Validate a branch name without invoking Git. */
+
 export function normalizeBranchName(raw: string | undefined): string {
   const branch = (raw ?? '').trim()
   if (branch === '') throw new SyncError('not-configured', '尚未配置 Git 分支 / the git branch is not configured')
@@ -406,12 +359,12 @@ export function normalizeBranchName(raw: string | undefined): string {
   return branch
 }
 
-/** Whether a repository URL is an HTTPS URL that can carry a token. */
+
 function isHttpsRepoUrl(repoUrl: string): boolean {
   return /^https?:\/\//i.test(repoUrl)
 }
 
-/** Normalize a repository URL: local paths become absolute. */
+
 function normalizeRepoUrl(raw: string): string {
   const trimmed = raw.trim()
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return trimmed
@@ -419,12 +372,7 @@ function normalizeRepoUrl(raw: string): string {
   return resolve(trimmed)
 }
 
-/**
- * Validate the repository URL and refuse anything that could leak or mislead.
- *
- * Embedded credentials are rejected instead of being stripped: silently
- * ignoring them would turn a configuration mistake into an opaque auth failure.
- */
+
 export function normalizeRepoUrlInput(raw: string): string {
   const trimmed = (raw ?? '').trim()
   if (trimmed === '') {
@@ -461,19 +409,19 @@ export function normalizeRepoUrlInput(raw: string): string {
   return normalizeRepoUrl(trimmed)
 }
 
-/** Whether a failed fetch only means "the branch does not exist on the remote". */
+
 function isMissingRemoteRef(result: GitRunResult): boolean {
   return /(?:couldn't|could not|no such) (?:find )?remote ref/i.test(`${result.stderr}\n${result.stdout}`)
 }
 
-/** Whether a rejected push means "another commit landed first". */
+
 function isNonFastForwardPush(result: GitRunResult): boolean {
   const text = `${result.stderr}\n${result.stdout}`
   if (/remote rejected|pre-receive hook|hook declined|protected branch|GH006|GH013/i.test(text)) return false
   return /non-fast-forward|fetch first|updates were rejected|failed to push some refs|\[rejected\]/i.test(text)
 }
 
-/** Parse `git status --porcelain -z` output into work-tree-relative paths. */
+
 function parsePorcelainZ(stdout: string): string[] {
   const tokens = stdout.split('\x00')
   const paths: string[] = []
@@ -482,19 +430,19 @@ function parsePorcelainZ(stdout: string): string[] {
     if (token.length < 4) continue
     const status = token.slice(0, 2)
     const path = token.slice(3)
-    // Rename/copy entries carry the original path in a following token.
+    
     if (status.startsWith('R') || status.startsWith('C')) index += 1
     if (path !== '') paths.push(path)
   }
   return paths
 }
 
-/** Convert an absolute or platform path into a store-relative POSIX path. */
+
 function toStoreRelative(root: string, absolute: string): string {
   return relative(root, absolute).split(sep).join('/')
 }
 
-/** Attach a `cause` to a SyncError without replacing the typed error. */
+
 function rethrowSync(error: unknown, fallbackCode: 'internal' | 'network'): never {
   if (error instanceof SyncError) throw error
   if ((error as { name?: string } | null)?.name === 'AbortError') {
@@ -503,7 +451,7 @@ function rethrowSync(error: unknown, fallbackCode: 'internal' | 'network'): neve
   throw new SyncError(fallbackCode, redactText(errorMessage(error)))
 }
 
-/** Whether a store-relative path is safe to touch on disk. */
+
 function safeStorePath(path: string): string {
   try {
     return normalizeStorePath(path)
@@ -512,12 +460,7 @@ function safeStorePath(path: string): string {
   }
 }
 
-/**
- * Credential-free destination string for the settings page.
- *
- * Never throws: it is used while rendering a configuration that may still be
- * incomplete, and a UI string must never break the page.
- */
+
 export function describeGitDestination(
   config: Pick<GitBackendConfig, 'repoUrl' | 'branch'>,
   storePath = '',
@@ -529,7 +472,7 @@ export function describeGitDestination(
   return `git ${repo}#${branch}${path === '' ? '' : ` (${path})`}`
 }
 
-/** Normalize a repository URL without validating it (display only). */
+
 function normalizeRepoUrlLoose(raw: string): string {
   try {
     return normalizeRepoUrl(raw)
@@ -538,25 +481,19 @@ function normalizeRepoUrlLoose(raw: string): string {
   }
 }
 
-/**
- * Create the Git storage backend.
- *
- * Validation happens on first use rather than at construction so the plugin can
- * be created at startup and surface `not-configured` only when a sync actually
- * needs the repository.
- */
+
 export function createGitBackend(config: GitBackendConfig, options: BackendOptions): SyncBackend {
   const logger = options.logger
   const kind: BackendKind = 'git'
   const workDir = resolve(options.workDir)
 
-  /** Validated settings, computed once. */
+  
   interface Settings {
     repoUrl: string
     branch: string
-    /** Absolute directory inside the work tree holding the documents. */
+    
     root: string
-    /** Store-relative directory (POSIX), `''` for the work tree root. */
+    
     storePath: string
   }
   let cachedSettings: Settings | null = null
@@ -579,10 +516,10 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     return cachedSettings
   }
 
-  /** Build the child environment, injecting HTTPS credentials out of argv. */
+  
   const buildEnvironment = async (extraEnv?: Record<string, string>): Promise<NodeJS.ProcessEnv> => {
     const env: NodeJS.ProcessEnv = { ...process.env, ...extraEnv }
-    // Never prompt interactively; make diagnostics stable and parseable.
+    
     env.GIT_TERMINAL_PROMPT = '0'
     env.GIT_OPTIONAL_LOCKS = '0'
     env.LC_ALL = 'C'
@@ -611,8 +548,8 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
       )
     }
     const username = credentials.username.trim() === '' ? 'token' : credentials.username.trim()
-    // Pass the helper through Git's environment configuration interface instead
-    // of `-c`, which would put it (and, for an inline helper, the secret) into argv.
+    
+    
     const parsedCount = Number.parseInt(env.GIT_CONFIG_COUNT ?? '0', 10)
     const index = Number.isInteger(parsedCount) && parsedCount >= 0 ? parsedCount : 0
     env.GIT_CONFIG_COUNT = String(index + 1)
@@ -623,7 +560,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     return env
   }
 
-  /** Run one Git command, capturing and redacting its output. */
+  
   const runGit = async (args: string[], runOptions: GitRunOptions = {}): Promise<GitRunResult> => {
     const signal = runOptions.signal
     if (signal?.aborted === true) {
@@ -725,7 +662,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     })
   }
 
-  /** Run a Git command and classify a non-zero exit as a typed error. */
+  
   const runGitOrThrow = async (args: string[], runOptions: GitRunOptions = {}): Promise<GitRunResult> => {
     const result = await runGit(args, runOptions)
     if (result.code !== 0) {
@@ -734,7 +671,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     return result
   }
 
-  /** Current HEAD commit, or null in an unborn/empty repository. */
+  
   const readHead = async (signal?: AbortSignal): Promise<string | null> => {
     const result = await runGit(['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: workDir, signal })
     if (result.code !== 0) return null
@@ -742,7 +679,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     return head === '' ? null : head
   }
 
-  /** Whether `workDir` is already a Git work tree. */
+  
   const isGitWorkTree = async (): Promise<boolean> => {
     try {
       const info = await stat(join(workDir, '.git'))
@@ -753,16 +690,16 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     }
   }
 
-  /** Point `origin` at the configured URL, creating the remote when absent. */
+  
   const ensureRemote = async (repoUrl: string, signal?: AbortSignal): Promise<void> => {
     const setUrl = await runGit(['remote', 'set-url', 'origin', repoUrl], { cwd: workDir, signal })
     if (setUrl.code === 0) return
     const addRemote = await runGit(['remote', 'add', 'origin', repoUrl], { cwd: workDir, signal })
     if (addRemote.code === 0) return
     const message = `${addRemote.stderr}\n${addRemote.stdout}`
-    // Two concurrent preparations of the same work directory can both observe
-    // "no origin yet": the loser's `add` then reports that the remote exists.
-    // That is not a failure — the remote now points where this run wants it.
+    
+    
+    
     if (/already exists/i.test(message)) {
       const retry = await runGit(['remote', 'set-url', 'origin', repoUrl], { cwd: workDir, signal })
       if (retry.code === 0) return
@@ -770,12 +707,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     throw classifyGitFailure(message, addRemote.timedOut)
   }
 
-  /**
-   * Clone if needed, fetch the branch and hard-reset the work tree to it.
-   *
-   * Handles every shape of a fresh repository: an empty remote, a remote whose
-   * branch does not exist yet, a detached work tree and a deleted branch.
-   */
+  
   const prepare = async (signal?: AbortSignal): Promise<{ head: string | null; created: boolean }> => {
     const { repoUrl, branch } = settings()
     await mkdir(workDir, { recursive: true, mode: 0o700 })
@@ -808,20 +740,20 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
       if (!isMissingRemoteRef(fetch)) {
         throw classifyGitFailure(fetch.stderr.length > 0 ? fetch.stderr : fetch.stdout, fetch.timedOut)
       }
-      // First push (or the branch was deleted): drop any stale remote-tracking
-      // ref so the emptiness check below is honest.
+      
+      
       await runGit(['update-ref', '-d', remoteRef], { cwd: workDir, signal })
     }
     if (originExists) {
       await runGitOrThrow(['reset', '--hard', remoteRef], { cwd: workDir, signal })
       await runGitOrThrow(['checkout', '-B', branch, remoteRef], { cwd: workDir, signal })
     } else {
-      // A remote without the branch is an empty store. A work tree that still
-      // has a HEAD is either a cache left over from a *different* store (the
-      // work directory is reused across configuration changes) or the remains
-      // of an interrupted run; treating it as store content would resurrect
-      // unrelated documents — including another store's configuration — in the
-      // new one. The remote is the source of truth, so drop it.
+      
+      
+      
+      
+      
+      
       const staleHead = await readHead(signal)
       if (staleHead !== null) {
         logger.warn('discarding a cached work tree for a store whose branch is empty', {
@@ -831,8 +763,8 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
         await runGit(['update-ref', '-d', `refs/heads/${branch}`], { cwd: workDir, signal })
         await runGit(['read-tree', '--empty'], { cwd: workDir, signal })
         await runGit(['clean', '-fdxq'], { cwd: workDir, signal })
-        // `-B` would recreate the branch at the stale HEAD; `--orphan` starts an
-        // unborn branch, which is what "the store has no commits" means.
+        
+        
         await runGitOrThrow(['checkout', '--orphan', branch], { cwd: workDir, signal })
       } else {
         await runGitOrThrow(['checkout', '-B', branch], { cwd: workDir, signal })
@@ -840,12 +772,12 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     }
     const head = await readHead(signal)
     if (head !== null) {
-      // The work tree must match HEAD exactly, otherwise `git add -A` would
-      // commit leftovers from an interrupted run.
+      
+      
       await runGitOrThrow(['reset', '--hard', 'HEAD'], { cwd: workDir, signal })
     }
-    // Drop untracked leftovers from an interrupted run; the work tree is only a
-    // cache, so nothing a user cares about can be lost here.
+    
+    
     await runGit(['clean', '-fdxq', '--', settings().storePath === '' ? '.' : settings().storePath], {
       cwd: workDir,
       signal,
@@ -853,7 +785,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     return { head, created: !existed && !originExists }
   }
 
-  /** Normalize the caller's file map into safe, unique store-relative paths. */
+  
   const normalizeRequestFiles = (files: Map<string, Uint8Array>): Array<{ path: string; bytes: Uint8Array }> => {
     if (!(files instanceof Map)) {
       throw new SyncError('invalid-config', '待写入文件必须是映射 / files must be a Map')
@@ -884,7 +816,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     return out
   }
 
-  /** Normalize the caller's deletion list into unique store-relative paths. */
+  
   const normalizeRequestDeletions = (deletions: readonly string[]): string[] => {
     if (!Array.isArray(deletions)) {
       throw new SyncError('invalid-config', 'deletions 必须是数组 / deletions must be an array')
@@ -903,7 +835,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     return out
   }
 
-  /** Copy a file about to be overwritten or deleted into the safety directory. */
+  
   const backupExisting = async (absolute: string, storeRelative: string, stamp: string): Promise<void> => {
     const backupDir = options.backupDir
     if (backupDir === undefined || backupDir.trim() === '') return
@@ -912,12 +844,12 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
       await mkdir(dirname(target), { recursive: true, mode: 0o700 })
       await copyFile(absolute, target)
     } catch (error) {
-      // A safety copy is best effort; never fail the synchronization over it.
+      
       logger.warn('failed to back up a work tree file', { path: storeRelative, error: redactText(errorMessage(error)) })
     }
   }
 
-  /** Resolve a store-relative path to its absolute work-tree path. */
+  
   const resolveStoreFile = (root: string, storeRelative: string): string => {
     const absolute = join(root, ...storeRelative.split('/'))
     const rel = relative(workDir, absolute)
@@ -927,7 +859,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     return absolute
   }
 
-  /** Write one file atomically via a sibling temporary file. */
+  
   const writeAtomic = async (absolute: string, bytes: Uint8Array): Promise<void> => {
     await mkdir(dirname(absolute), { recursive: true, mode: 0o700 })
     const temporary = `${absolute}.tmp-${process.pid}-${Date.now().toString(36)}`
@@ -940,7 +872,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     }
   }
 
-  /** Apply one write to the work tree; returns the paths that may have changed. */
+  
   const applyWrite = async (
     files: readonly { path: string; bytes: Uint8Array }[],
     deletions: readonly string[],
@@ -971,7 +903,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
       }
       await writeAtomic(absolute, file.bytes)
     }
-    // Remove directories the deletions emptied, up to (but never including) the store root.
+    
     for (const deletion of deletions) {
       let directory = dirname(resolveStoreFile(root, deletion))
       while (directory.startsWith(`${root}${sep}`)) {
@@ -987,7 +919,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     }
   }
 
-  /** Author/committer identity derived from the trailers, never from the host. */
+  
   const commitEnvironment = (trailers: CommitTrailers): Record<string, string> => {
     const rawName = redactText(typeof trailers.deviceName === 'string' ? trailers.deviceName : '')
     const name = rawName
@@ -1007,7 +939,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     }
   }
 
-  /** Sanitize the commit subject into one non-empty line. */
+  
   const commitSubject = (message: string): string => {
     const line = redactText(typeof message === 'string' ? message : '')
       .replace(/[\u0000-\u001f\u007f]+/g, ' ')
@@ -1016,7 +948,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     return line === '' ? 'DSH 配置同步 / DSH config sync' : line.slice(0, 200)
   }
 
-  /** Modify the tree, commit and push; one attempt of the write loop. */
+  
   const publish = async (
     request: StoreWriteRequest,
     files: readonly { path: string; bytes: Uint8Array }[],
@@ -1052,9 +984,9 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     if (!isNonFastForwardPush(push)) {
       throw classifyGitFailure(push.stderr.length > 0 ? push.stderr : push.stdout, push.timedOut)
     }
-    // Another commit landed between our fetch and our push. Re-read the remote:
-    // only when HEAD still equals what the caller read is re-applying this run's
-    // documents safe; otherwise the engine must merge against fresh state.
+    
+    
+    
     await prepareRemoteOnly(request.signal)
     const refreshed = await readHead(request.signal)
     if (expectedHead === null || refreshed !== expectedHead) {
@@ -1071,7 +1003,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     )
   }
 
-  /** Fetch and hard-reset to the remote branch without echoing the settings. */
+  
   const prepareRemoteOnly = async (signal?: AbortSignal): Promise<void> => {
     const { branch } = settings()
     const remoteRef = `refs/remotes/origin/${branch}`
@@ -1085,7 +1017,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     await runGitOrThrow(['reset', '--hard', remoteRef], { cwd: workDir, signal })
   }
 
-  /** Authentication label for the connection test; never includes a secret. */
+  
   const authMethod = (): string => {
     if (config.authMode === 'https-token') {
       const envName = (config.tokenEnvVar ?? '').trim()
@@ -1148,8 +1080,8 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
     const files = normalizeRequestFiles(request.files)
     const deletions = normalizeRequestDeletions(request.deletions)
     const prepared = await prepare(request.signal)
-    // `null` is itself a revision ("the store was empty when I read it"), so the
-    // comparison is strict: any drift from what the caller read is a conflict.
+    
+    
     if (request.expectedRevision !== prepared.head) {
       throw new SyncError(
         'conflict',
@@ -1182,8 +1114,8 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
         }
       } catch (error) {
         if (error instanceof SyncError && error.code === 'conflict' && attempt === 0) {
-          // `publish` refreshed the remote and proved HEAD still equals the
-          // revision the caller read: one clean retry is safe.
+          
+          
           const head = await readHead(request.signal)
           if (request.expectedRevision !== null && head === request.expectedRevision) {
             attempt += 1

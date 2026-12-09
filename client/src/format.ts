@@ -1,11 +1,4 @@
-/**
- * Presentation helpers shared by the tabs: dates, versions, revisions, counts,
- * backend destinations, and dictionary-key lookups for Host enum values.
- *
- * Everything here is pure and DOM-free so the decision logic stays unit
- * testable; the components only call these and render the result.
- * @module format
- */
+
 
 import type {
   BackendKind,
@@ -18,10 +11,10 @@ import type {
   SyncState,
 } from '../../src/types.js'
 
-/** Visual tone shared by badges, banners, and status pills. */
+
 export type Tone = 'idle' | 'success' | 'warn' | 'error'
 
-/** Render an ISO timestamp in the browser's locale; `fallback` when absent. */
+
 export function formatDateTime(iso: string | null | undefined, fallback: string): string {
   if (iso === null || iso === undefined || iso.trim() === '') return fallback
   const date = new Date(iso)
@@ -39,18 +32,13 @@ export function formatDateTime(iso: string | null | undefined, fallback: string)
   }
 }
 
-/**
- * Group the integer part of a number with commas.
- *
- * Deliberately not `toLocaleString()`: tests and the page then agree on one
- * deterministic shape regardless of the browser locale.
- */
+
 export function formatNumber(value: number): string {
   if (!Number.isFinite(value)) return '0'
   const negative = value < 0
   const absolute = Math.abs(value)
   const text = absolute.toString()
-  // Very large values stringify in exponent form; leave those alone.
+  
   if (text.includes('e') || text.includes('E')) return negative ? `-${text}` : text
   const [integerPart = '0', fractionPart] = text.split('.')
   const grouped = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
@@ -58,48 +46,44 @@ export function formatNumber(value: number): string {
   return negative ? `-${body}` : body
 }
 
-/** Format a count, falling back when the Host reported no number. */
+
 export function formatCount(value: number | null | undefined, fallback: string): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return fallback
   return formatNumber(value)
 }
 
-/** Format an installed version; absent versions read as `fallback`. */
+
 export function formatVersion(version: string | null | undefined, fallback: string): string {
   if (version === null || version === undefined) return fallback
   const trimmed = version.trim()
   return trimmed === '' ? fallback : trimmed
 }
 
-/** Short form of a revision (Git commit or content hash) for dense rows. */
+
 export function shortRevision(revision: string | null | undefined): string {
   if (revision === null || revision === undefined) return ''
   return revision.trim().slice(0, 8)
 }
 
-/** Formatted revision, or `fallback` when the Host reported none. */
+
 export function formatRevision(revision: string | null | undefined, fallback: string): string {
   const short = shortRevision(revision)
   return short === '' ? fallback : short
 }
 
-/** Join a profile list for display; empty lists read as `fallback`. */
+
 export function formatProfileList(profiles: readonly string[], fallback: string): string {
   const cleaned = profiles.map(profile => profile.trim()).filter(profile => profile !== '')
   return cleaned.length === 0 ? fallback : [...new Set(cleaned)].join(', ')
 }
 
-/** Join differing field names for display. */
+
 export function formatFields(fields: readonly string[], fallback: string): string {
   const cleaned = fields.map(field => field.trim()).filter(field => field !== '')
   return cleaned.length === 0 ? fallback : cleaned.join(', ')
 }
 
-/**
- * The destination the header shows for the configured backend: a repository
- * URL for Git, a collection URL for WebDAV, and `s3://bucket/prefix` for S3.
- * Empty strings mean "not configured yet".
- */
+
 export function formatBackendDestination(config: SyncConfig): string {
   switch (config.backendKind) {
     case 'git':
@@ -117,7 +101,7 @@ export function formatBackendDestination(config: SyncConfig): string {
   }
 }
 
-/** Dictionary key for a synchronized section name. */
+
 export function sectionLabelKey(section: SectionId): string {
   const keys: Record<SectionId, string> = {
     'dsh-config': 'sectionDshConfig',
@@ -130,7 +114,7 @@ export function sectionLabelKey(section: SectionId): string {
   return keys[section] ?? 'sectionDshConfig'
 }
 
-/** Dictionary key for a backend kind. */
+
 export function backendLabelKey(kind: BackendKind): string {
   switch (kind) {
     case 'git':
@@ -144,7 +128,7 @@ export function backendLabelKey(kind: BackendKind): string {
   }
 }
 
-/** Dictionary key for a sync state pill. */
+
 export function stateLabelKey(state: SyncState): string {
   const keys: Record<SyncState, string> = {
     'not-configured': 'stateNotConfigured',
@@ -160,7 +144,7 @@ export function stateLabelKey(state: SyncState): string {
   return keys[state] ?? 'stateUnknown'
 }
 
-/** Tone for a sync state pill. */
+
 export function stateTone(state: SyncState): Tone {
   switch (state) {
     case 'synced':
@@ -180,7 +164,7 @@ export function stateTone(state: SyncState): Tone {
   }
 }
 
-/** Tone for a log level. */
+
 export function levelTone(level: LogEntry['level']): Tone {
   switch (level) {
     case 'error':
@@ -194,7 +178,7 @@ export function levelTone(level: LogEntry['level']): Tone {
   }
 }
 
-/** Dictionary key for an operation name, or null for an unknown operation. */
+
 export function operationLabelKey(operation: string | null | undefined): string | null {
   switch (operation) {
     case 'backup':
@@ -210,7 +194,7 @@ export function operationLabelKey(operation: string | null | undefined): string 
   }
 }
 
-/** Tone for a history row's result trailer. */
+
 export function resultTone(result: string | null | undefined): Tone {
   if (result === null || result === undefined) return 'idle'
   switch (result.trim().toLowerCase()) {
@@ -227,7 +211,7 @@ export function resultTone(result: string | null | undefined): Tone {
   }
 }
 
-/** Dictionary key for an item difference kind. */
+
 export function diffKindLabelKey(kind: DiffKind): string {
   const keys: Record<DiffKind, string> = {
     identical: 'diffIdentical',
@@ -241,7 +225,7 @@ export function diffKindLabelKey(kind: DiffKind): string {
   return keys[kind] ?? 'diffUnsupported'
 }
 
-/** Dictionary key for a plan step kind. */
+
 export function planKindLabelKey(kind: PlanActionKind): string {
   const keys: Record<PlanActionKind, string> = {
     'install-plugin': 'planKindInstallPlugin',
@@ -250,6 +234,7 @@ export function planKindLabelKey(kind: PlanActionKind): string {
     'enable-plugin': 'planKindEnablePlugin',
     'disable-plugin': 'planKindDisablePlugin',
     'remove-plugin': 'planKindRemovePlugin',
+    'remove-local-item': 'planKindRemoveLocalItem',
     'write-plugin-config': 'planKindWritePluginConfig',
     'write-provider': 'planKindWriteProvider',
     'write-dsh-config': 'planKindWriteDshConfig',
@@ -266,7 +251,7 @@ export function planKindLabelKey(kind: PlanActionKind): string {
   return keys[kind] ?? 'planKindInstallPlugin'
 }
 
-/** Dictionary key for a plugin origin, falling back to the raw value's "unknown". */
+
 export function originLabelKey(origin: string): string {
   const keys: Record<PluginOrigin, string> = {
     npm: 'originNpm',
@@ -279,7 +264,7 @@ export function originLabelKey(origin: string): string {
   return keys[origin as PluginOrigin] ?? 'originUnknown'
 }
 
-/** Dictionary key for an MCP transport. */
+
 export function transportLabelKey(transport: string): string {
   switch (transport) {
     case 'stdio':
@@ -293,7 +278,7 @@ export function transportLabelKey(transport: string): string {
   }
 }
 
-/** Dictionary key for an MCP install method. */
+
 export function installMethodLabelKey(method: string): string {
   switch (method) {
     case 'npx':

@@ -1,12 +1,6 @@
-/**
- * Configuration normalization.
- *
- * The passphrase field names an environment variable. A passphrase pasted into
- * it must never be persisted: that would store a secret in the configuration
- * file and could never resolve, so it is a silently broken setup either way.
- */
+
 import { describe, expect, it } from 'vitest'
-import { defaultConfig, normalizeConfig, normalizeEnvName } from '../../src/state/store.js'
+import { createDeviceInfo, defaultConfig, normalizeConfig, normalizeEnvName } from '../../src/state/store.js'
 
 describe('normalizeEnvName', () => {
   it('keeps a valid POSIX identifier', () => {
@@ -23,8 +17,8 @@ describe('normalizeEnvName', () => {
   })
 
   it('cannot tell an identifier-shaped secret from a name', () => {
-    // Documented limit: this is why the page labels the field and the status
-    // warns when the named variable is not set.
+    
+    
     expect(normalizeEnvName('alfred130211', 'FALLBACK')).toBe('alfred130211')
   })
 })
@@ -38,5 +32,30 @@ describe('normalizeConfig', () => {
   it('keeps an explicitly configured variable name', () => {
     const config = normalizeConfig({ passphraseEnvVar: 'MY_SYNC_PASSPHRASE' }, 'desktop', ['desktop'])
     expect(config.passphraseEnvVar).toBe('MY_SYNC_PASSPHRASE')
+  })
+})
+
+describe('createDeviceInfo', () => {
+  it('falls back to a host-derived name when the configured name is blank', () => {
+    const device = createDeviceInfo({ existing: null, name: '   ', dshVersion: '1', pluginVersion: '2' })
+    expect(device.name.trim()).not.toBe('')
+  })
+
+  it('keeps the stable device id and trims the name', () => {
+    const device = createDeviceInfo({
+      existing: { id: 'dev_abc', name: 'old', platform: 'x', arch: 'y', dshVersion: '1', pluginVersion: '2' },
+      name: '  Workstation  ',
+      dshVersion: '1',
+      pluginVersion: '2',
+    })
+    expect(device.id).toBe('dev_abc')
+    expect(device.name).toBe('Workstation')
+  })
+})
+
+describe('profile selection', () => {
+  it('drops profile names other than the running profile', () => {
+    const config = normalizeConfig({ profiles: ['desktop', 'work'] }, 'desktop', ['desktop', 'work'])
+    expect(config.profiles).toEqual(['desktop'])
   })
 })

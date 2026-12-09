@@ -1,12 +1,4 @@
-/**
- * Restoring another device's patch must not import a plugin that only exists
- * there.
- *
- * A `file://` Loader entry points at an absolute local path. Such entries are
- * common in a home patch (an observability sidecar, a locally built plugin), and
- * copying one into another device's patch would make the Loader import a file
- * that is not present — while also leaking the path into that device's config.
- */
+
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -94,10 +86,10 @@ describe('mergePatchText', () => {
     expect(result.skipped.map(entry => entry.id)).toEqual(['onesuite-pilot-observability'])
     expect(result.text).toContain('llm-pi-ai')
     expect(result.text).toContain('providers:')
-    // The machine-local entry is not imported and its path is not leaked.
+    
     expect(result.text).not.toContain('onesuite-pilot-observability')
     expect(result.text).not.toContain('definitely/not/here')
-    // The local entry the remote never had survives.
+    
     expect(result.text).toContain('local-only')
   })
 
@@ -161,13 +153,27 @@ describe('mergePackageText', () => {
     })
     const result = mergePackageText(local, remote, null)
     const parsed = JSON.parse(result.text) as { dependencies: Record<string, string> }
-    // Portable entries are adopted...
+    
     expect(parsed.dependencies['dsh-context']).toBe('0.81.2')
-    // ...the local reproducible spec is kept instead of the other device's path...
+    
     expect(parsed.dependencies['dsh-ssh-hosts']).toBe('github:alfredhuang211/dsh-ssh-hosts#0c67db6')
-    // ...and path-only dependencies never land in this file.
+    
     expect(parsed.dependencies['dsh-ai-passport']).toBeUndefined()
     expect(parsed.dependencies['dsh-webdav-sync']).toBeUndefined()
     expect(result.skipped.map(entry => entry.name).sort()).toEqual(['dsh-ai-passport', 'dsh-ssh-hosts', 'dsh-webdav-sync'])
+  })
+})
+
+describe('mergePatchText with insert rows', () => {
+  const patch = (a: number, b: number): string =>
+    `- insert:\n  - id: a\n    name: pkg-a\n    config:\n      v: ${a}\n  - id: b\n    name: pkg-b\n    config:\n      v: ${b}\n`
+
+  it('merges a remote row change without dropping a local change to another row', async () => {
+    const base = makeConfigFile({ path: 'cordis.patch.yml', kind: 'profile-patch', content: patch(1, 1) })
+    const remote = makeConfigFile({ path: 'cordis.patch.yml', kind: 'profile-patch', content: patch(1, 3) })
+    const result = await mergePatchText(patch(2, 1), remote, base)
+    expect(result.text).toContain('v: 2')
+    expect(result.text).toContain('v: 3')
+    expect(result.text.match(/- insert:/g)).toHaveLength(1)
   })
 })

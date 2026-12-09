@@ -1,27 +1,4 @@
-/**
- * Credential-store collection and restore.
- *
- * DSH keeps its secrets in `$DSH_HOME/.credentials.yaml`: a versioned document
- * with a `refs` mapping (environment-variable name → value) and a `records`
- * mapping (credential key → tagged record). This module reads that document and
- * the Host credential seam into a {@link SecretsPayload}, which the engine
- * encrypts before it ever reaches a backend, and writes a payload back on
- * restore.
- *
- * Three rules shape the whole module:
- *
- *  1. **A value never escapes.** Returned records and warnings carry names and
- *     counts only; a value exists only inside `payload.values`/`payload.records`
- *     in memory, on its way into (or out of) the encrypted envelope.
- *  2. **Prefer the Host seam.** When `ctx.credentials` is mounted, references
- *     are resolved through it (its precedence rules are the running ones) and
- *     records are read/written through `modifyRecord`, the seam's only write
- *     path. The file is the fallback and the write target when no seam exists.
- *  3. **Never guess.** The YAML reader below understands the subset this
- *     document uses (block mappings, block sequences, scalars, quoted strings);
- *     anything else fails with a line number, never with the line's content.
- * @module collect/secrets
- */
+
 
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -40,11 +17,11 @@ import type {
   SyncLogger,
 } from '../types.js'
 
-// ---------------------------------------------------------------------------
-// Minimal YAML reader (credentials document only)
-// ---------------------------------------------------------------------------
 
-/** A YAML value the minimal reader produces. */
+
+
+
+
 export type MinimalYamlValue =
   | string
   | number
@@ -53,13 +30,7 @@ export type MinimalYamlValue =
   | MinimalYamlValue[]
   | { [key: string]: MinimalYamlValue }
 
-/**
- * Failure of the minimal YAML reader.
- *
- * The message carries a line number only: the offending line holds a secret, so
- * quoting it (as a general-purpose YAML parser would) would put that secret in
- * a log or an HTTP error body.
- */
+
 export class MinimalYamlError extends Error {
   constructor(message: string) {
     super(message)
@@ -67,21 +38,19 @@ export class MinimalYamlError extends Error {
   }
 }
 
-/** One significant source line. */
+
 interface SourceLine {
   indent: number
   text: string
   number: number
 }
 
-/** Whether a line starts a block sequence item. */
+
 function isSequenceItem(text: string): boolean {
   return text === '-' || text.startsWith('- ')
 }
 
-/**
- * Cut a trailing ` # comment` from a line, ignoring `#` inside quotes.
- */
+
 function stripComment(text: string): string {
   let quote: '"' | "'" | null = null
   for (let index = 0; index < text.length; index += 1) {
@@ -109,7 +78,7 @@ function stripComment(text: string): string {
   return text
 }
 
-/** Split significant lines out of a document, dropping comments and blanks. */
+
 function prepareLines(text: string): SourceLine[] {
   const rawLines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
   const lines: SourceLine[] = []
@@ -131,7 +100,7 @@ function prepareLines(text: string): SourceLine[] {
   return lines
 }
 
-/** Unquote a quoted scalar; returns null when it is not quoted. */
+
 function unquoteScalar(text: string, lineNumber: number): string | null {
   const first = text[0]
   if (first === "'") {
@@ -150,7 +119,7 @@ function unquoteScalar(text: string, lineNumber: number): string | null {
   return null
 }
 
-/** Parse one scalar token. */
+
 function parseScalar(text: string, lineNumber: number): MinimalYamlValue {
   const trimmed = text.trim()
   if (trimmed === '') return null
@@ -170,7 +139,7 @@ function parseScalar(text: string, lineNumber: number): MinimalYamlValue {
   return trimmed
 }
 
-/** Split `key: value` at the first structural colon; null when there is none. */
+
 function splitKeyValue(text: string): { key: string; value: string } | null {
   let quote: '"' | "'" | null = null
   for (let index = 0; index < text.length; index += 1) {
@@ -206,7 +175,7 @@ function splitKeyValue(text: string): { key: string; value: string } | null {
   return null
 }
 
-/** Indentation-aware parser for the credentials document subset. */
+
 class MinimalYamlParser {
   private readonly lines: SourceLine[]
   private index = 0
@@ -215,7 +184,7 @@ class MinimalYamlParser {
     this.lines = lines
   }
 
-  /** Parse the whole document. */
+  
   parse(): MinimalYamlValue {
     if (this.lines.length === 0) return {}
     const first = this.lines[0] as SourceLine
@@ -228,7 +197,7 @@ class MinimalYamlParser {
     return value
   }
 
-  /** Parse the block starting at the current line. */
+  
   private parseBlock(indent: number): MinimalYamlValue {
     const line = this.lines[this.index]
     if (line === undefined) throw new MinimalYamlError('unexpected end of document')
@@ -236,7 +205,7 @@ class MinimalYamlParser {
     return this.parseMapping(indent)
   }
 
-  /** Read the value that follows a `key:` on the same line. */
+  
   private readValueAfterKey(rest: string, lineNumber: number, keyIndent: number): MinimalYamlValue {
     if (rest !== '') return parseScalar(rest, lineNumber)
     const next = this.lines[this.index]
@@ -244,7 +213,7 @@ class MinimalYamlParser {
     return this.parseBlock(next.indent)
   }
 
-  /** Parse consecutive mapping entries at one indentation level. */
+  
   private parseMapping(indent: number): { [key: string]: MinimalYamlValue } {
     const map: { [key: string]: MinimalYamlValue } = {}
     for (;;) {
@@ -264,7 +233,7 @@ class MinimalYamlParser {
     return map
   }
 
-  /** Parse consecutive block sequence items at one indentation level. */
+  
   private parseSequence(indent: number): MinimalYamlValue[] {
     const items: MinimalYamlValue[] = []
     for (;;) {
@@ -288,7 +257,7 @@ class MinimalYamlParser {
         items.push(parseScalar(content, line.number))
         continue
       }
-      // An inline mapping item: its keys align two columns after the `-`.
+      
       const itemIndent = indent + 2
       const item: { [key: string]: MinimalYamlValue } = {}
       item[pair.key] = this.readValueAfterKey(pair.value, line.number, itemIndent)
@@ -303,63 +272,57 @@ class MinimalYamlParser {
   }
 }
 
-/**
- * Parse the subset of YAML the credentials document uses.
- *
- * Supports block mappings and sequences, plain and quoted scalars, and JSON
- * flow collections. Throws {@link MinimalYamlError} (line number only) on
- * anything else, so a malformed secret document is never half-understood.
- */
+
 export function parseMinimalYaml(text: string): MinimalYamlValue {
   return new MinimalYamlParser(prepareLines(text)).parse()
 }
 
-// ---------------------------------------------------------------------------
-// Credentials document model
-// ---------------------------------------------------------------------------
 
-/** One stored record as the document (or the seam) holds it. */
+
+
+
+
 export interface StoredCredentialRecord {
   key: string
   kind: 'api-key' | 'grant'
-  /** For `grant`: the owner-defined payload. For `api-key`: `{ key?, env? }`. */
+  
   payload: JsonValue
 }
 
-/** Parsed credentials document. */
+
 export interface ParsedCredentialsDocument {
   version: number
-  /** Reference name → value. Secret material; never log it. */
+  
   refs: Map<string, string>
   records: Map<string, StoredCredentialRecord>
-  /** Top-level keys this module does not manage, preserved on a rewrite. */
+  
   extra: Map<string, MinimalYamlValue>
-  /** Whether the pre-release flat layout (`NAME: value` at the root) was read. */
+  
   legacyFlat: boolean
 }
 
-/** Reference names must be usable as environment-variable names. */
+
 const REFERENCE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 
-/** Credential record keys are `<scope>/<id>`. */
+
 const RECORD_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/
 
-/** Whether a value is a plain (non-array, non-null) object. */
+
 function isRecordObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-/** Whether a name can be a synchronized reference. */
+
 export function isCredentialReference(name: string): boolean {
   return REFERENCE_NAME.test(name)
 }
 
-/** Whether a key can be a synchronized record. */
+
 export function isCredentialRecordKey(key: string): boolean {
   return RECORD_KEY.test(key)
 }
 
-/** Project one api-key record's fields into the payload our type carries. */
+
 function apiKeyPayload(fields: Record<string, unknown>): JsonValue {
   const out: JsonObject = {}
   const key = fields['key']
@@ -375,13 +338,7 @@ function apiKeyPayload(fields: Record<string, unknown>): JsonValue {
   return Object.keys(out).length === 0 ? null : out
 }
 
-/**
- * Parse one credentials document.
- *
- * Rejects a document it cannot prove it understands with a line number (never
- * the line's content), so a restore never rewrites a file this module only
- * half-read.
- */
+
 export function parseCredentialsDocument(text: string): ParsedCredentialsDocument {
   const root = parseMinimalYaml(text)
   const refs = new Map<string, string>()
@@ -393,7 +350,7 @@ export function parseCredentialsDocument(text: string): ParsedCredentialsDocumen
 
   const hasVersion = Object.prototype.hasOwnProperty.call(document, 'version')
   if (!hasVersion) {
-    // Pre-release flat layout: every top-level key is a reference.
+    
     if (Object.keys(document).length === 0) return { version: 1, refs, records, extra, legacyFlat: false }
     for (const [name, value] of Object.entries(document)) {
       if (typeof value !== 'string') {
@@ -440,13 +397,13 @@ export function parseCredentialsDocument(text: string): ParsedCredentialsDocumen
   return { version, refs, records, extra, legacyFlat: false }
 }
 
-/** Narrow a minimal YAML value to a map. */
+
 function asMinimalMap(value: unknown): Record<string, MinimalYamlValue> | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
   return value as Record<string, MinimalYamlValue>
 }
 
-/** Convert a minimal YAML value into something the YAML emitter accepts. */
+
 function toEmittable(value: MinimalYamlValue): Emittable {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
@@ -456,7 +413,7 @@ function toEmittable(value: MinimalYamlValue): Emittable {
   return out
 }
 
-/** Serialize a credentials document in the version-1 layout. */
+
 export function serializeCredentialsDocument(document: ParsedCredentialsDocument): string {
   const out: { [key: string]: Emittable } = { version: document.version === 0 ? 1 : document.version }
   const refs: { [key: string]: Emittable } = {}
@@ -477,7 +434,7 @@ export function serializeCredentialsDocument(document: ParsedCredentialsDocument
   return `${emitYaml(out)}\n`
 }
 
-/** Render one stored record back into the document's field shape. */
+
 function recordToDocumentValue(record: StoredCredentialRecord): Emittable {
   if (record.kind === 'grant') {
     return { kind: 'grant', payload: toEmittable(sanitizeJson(record.payload)) }
@@ -499,11 +456,11 @@ function recordToDocumentValue(record: StoredCredentialRecord): Emittable {
   return fields
 }
 
-// ---------------------------------------------------------------------------
-// Host credential seam (structural, feature-detected)
-// ---------------------------------------------------------------------------
 
-/** The subset of `ctx.credentials` this module touches, as it actually behaves. */
+
+
+
+
 interface CredentialsLike {
   resolve?: (ref: string) => Promise<{ value?: unknown; source?: unknown } | undefined>
   describe?: (ref: string) => Promise<{ configured?: unknown; source?: unknown; writable?: unknown } | undefined>
@@ -515,13 +472,13 @@ interface CredentialsLike {
   deleteRecord?: (key: string) => Promise<unknown>
 }
 
-/** Feature-detect the credential seam. */
+
 function credentialsLike(value: unknown): CredentialsLike | null {
   if (!isRecordObject(value)) return null
   return value as CredentialsLike
 }
 
-/** Map a seam source label onto the record's source enum. */
+
 function sourceOf(raw: unknown): SecretRefRecord['source'] {
   const text = typeof raw === 'string' ? raw.toLowerCase() : ''
   if (text === '') return 'unknown'
@@ -530,7 +487,7 @@ function sourceOf(raw: unknown): SecretRefRecord['source'] {
   return 'unknown'
 }
 
-/** Read the source a record read produced, normalized to the seam's two kinds. */
+
 function recordKindOf(raw: unknown): 'api-key' | 'grant' | null {
   if (!isRecordObject(raw)) return null
   const kind = raw['kind']
@@ -538,7 +495,7 @@ function recordKindOf(raw: unknown): 'api-key' | 'grant' | null {
   return null
 }
 
-/** Normalize one record read from the seam into our payload shape. */
+
 function storedRecordFromSeam(key: string, raw: unknown, fallbackKind: 'api-key' | 'grant'): StoredCredentialRecord | null {
   if (!isRecordObject(raw)) return null
   const kind = recordKindOf(raw) ?? fallbackKind
@@ -548,37 +505,33 @@ function storedRecordFromSeam(key: string, raw: unknown, fallbackKind: 'api-key'
   return { key, kind: 'api-key', payload: apiKeyPayload(raw) }
 }
 
-// ---------------------------------------------------------------------------
-// Reading
-// ---------------------------------------------------------------------------
 
-/** Options of {@link readSecrets}. */
+
+
+
+
 export interface SecretsReadOptions {
-  /** Absolute DSH home; used to locate the credentials document. */
+  
   dshHome?: string
-  /** Explicit credentials document path; overrides `dshHome`. */
+  
   credentialsPath?: string
-  /** `ctx.credentials`, feature-detected. */
+  
   credentials?: unknown
-  /**
-   * Reference names the profile's configuration points at (provider
-   * `apiKeyEnv` values, …). The seam has no reference enumeration, so this is
-   * how an environment-only reference is discovered.
-   */
+  
   candidateRefs?: readonly string[]
-  /** Environment source; defaults to `process.env`. */
+  
   env?: NodeJS.ProcessEnv
-  /** Logger; receives counts and names, never values. */
+  
   logger?: SyncLogger
 }
 
-/** Result of reading the secret slice. */
+
 export interface SecretsReadResult {
   payload: SecretsPayload
   warnings: string[]
 }
 
-/** Resolve the credentials document path. */
+
 export function credentialsDocumentPath(options: { dshHome?: string; credentialsPath?: string } = {}): string {
   if (options.credentialsPath !== undefined && options.credentialsPath !== '') return resolve(options.credentialsPath)
   const home =
@@ -590,14 +543,14 @@ export function credentialsDocumentPath(options: { dshHome?: string; credentials
   return join(home, CREDENTIALS_FILE)
 }
 
-/** Read the credentials document from disk, or null when it does not exist. */
+
 async function readDocumentFromDisk(path: string): Promise<ParsedCredentialsDocument | null> {
   const text = await readTextFile(path)
   if (text === null) return null
   return parseCredentialsDocument(text)
 }
 
-/** Describe one reference without reading its value. */
+
 async function describeReference(
   credentials: CredentialsLike,
   ref: string,
@@ -613,7 +566,7 @@ async function describeReference(
   }
 }
 
-/** Resolve one reference to a value through the seam, when it is store-backed. */
+
 async function resolveReference(credentials: CredentialsLike, ref: string): Promise<{ value: string; source: SecretRefRecord['source'] } | null> {
   if (typeof credentials.resolve !== 'function') return null
   try {
@@ -627,18 +580,7 @@ async function resolveReference(credentials: CredentialsLike, ref: string): Prom
   }
 }
 
-/**
- * Read the secret slice.
- *
- * The Host seam is consulted first for reference values; the document provides
- * the durable store values and the records. Only store-backed references carry
- * a value: an environment-only reference is recorded as such (so another device
- * knows the profile needs that variable) but its value never leaves this
- * process — it might be a CI secret that must not reach a shared store.
- *
- * @throws SyncError('invalid-config') when the document exists but cannot be
- * parsed; the error names a line, never the line's content.
- */
+
 export async function readSecrets(options: SecretsReadOptions = {}): Promise<SecretsReadResult> {
   const warnings: string[] = []
   const credentials = credentialsLike(options.credentials)
@@ -659,8 +601,8 @@ export async function readSecrets(options: SecretsReadOptions = {}): Promise<Sec
     warnings.push(`凭证文件不存在 / no credentials document was found at ${CREDENTIALS_FILE}`)
   }
 
-  // Reference discovery: every store reference, plus the names the profile's
-  // configuration points at (the seam cannot enumerate references).
+  
+  
   const candidateRefs = new Set<string>()
   if (document !== null) for (const ref of document.refs.keys()) candidateRefs.add(ref)
   for (const ref of options.candidateRefs ?? []) {
@@ -693,13 +635,13 @@ export async function readSecrets(options: SecretsReadOptions = {}): Promise<Sec
     }
     const fromEnv = (env[ref] ?? '') !== ''
     if (fromEnv) {
-      // Presence only: the value stays in the environment layer.
+      
       refSources.set(ref, 'environment')
       continue
     }
-    // Unconfigured reference named by the config: keep it so another device
-    // knows the profile expects it, but mark it unknown rather than inventing a
-    // source.
+    
+    
+    
     if (document?.refs.has(ref) !== true) refSources.set(ref, 'unknown')
   }
 
@@ -707,7 +649,7 @@ export async function readSecrets(options: SecretsReadOptions = {}): Promise<Sec
     .map(([ref, source]) => ({ ref, source }))
     .sort((left, right) => (left.ref < right.ref ? -1 : left.ref > right.ref ? 1 : 0))
 
-  // Records: the seam is authoritative when it offers enumeration.
+  
   const records = new Map<string, SecretRecordEntry>()
   if (document !== null) {
     for (const [key, record] of document.records) {
@@ -762,32 +704,32 @@ export async function readSecrets(options: SecretsReadOptions = {}): Promise<Sec
   return { payload, warnings }
 }
 
-// ---------------------------------------------------------------------------
-// Writing
-// ---------------------------------------------------------------------------
 
-/** Options of {@link writeSecrets}. */
+
+
+
+
 export interface SecretsWriteOptions {
-  /** `ctx.credentials`, feature-detected; preferred over the file. */
+  
   credentials?: unknown
-  /** Credentials document path, used when no seam is mounted. */
+  
   credentialsPath: string
-  /** Logger; receives counts and names, never values. */
+  
   logger?: SyncLogger
 }
 
-/** Result of restoring the secret slice. */
+
 export interface SecretsWriteResult {
-  /** References written. */
+  
   updatedRefs: string[]
-  /** Credential records written. */
+  
   updatedRecords: string[]
-  /** Names skipped, with the reason category only. */
+  
   skipped: string[]
   warnings: string[]
 }
 
-/** Normalize one payload record into the document's record model. */
+
 function storedFromPayload(entry: SecretRecordEntry): StoredCredentialRecord | null {
   if (!isRecordObject(entry)) return null
   const key = typeof entry.key === 'string' ? entry.key : ''
@@ -809,7 +751,7 @@ function storedFromPayload(entry: SecretRecordEntry): StoredCredentialRecord | n
   return null
 }
 
-/** Convert a stored record back into the seam's record object. */
+
 function seamRecordOf(record: StoredCredentialRecord): Record<string, unknown> {
   if (record.kind === 'grant') return { kind: 'grant', payload: record.payload }
   const fields: Record<string, unknown> = { kind: 'api-key' }
@@ -822,7 +764,7 @@ function seamRecordOf(record: StoredCredentialRecord): Record<string, unknown> {
   return fields
 }
 
-/** Error text safe to log: never the underlying message of a credential write. */
+
 function safeFailureDetail(error: unknown): string {
   if (error instanceof Error) {
     const code = (error as { code?: unknown }).code
@@ -832,17 +774,7 @@ function safeFailureDetail(error: unknown): string {
   return 'write failed'
 }
 
-/**
- * Write the secret slice back onto this device.
- *
- * The Host seam is preferred when it is mounted: references go through
- * `set`, records through `modifyRecord` (its only write path). Without a seam
- * the credentials document is rewritten atomically at mode 0600, preserving
- * every reference, record and top-level key the payload does not mention.
- *
- * Values never appear in a warning: a failed write is reported by reference
- * name and a coarse reason only.
- */
+
 export async function writeSecrets(
   payload: SecretsPayload,
   options: SecretsWriteOptions,
@@ -862,7 +794,7 @@ export async function writeSecrets(
       continue
     }
     if (ref.source === 'environment') {
-      // An environment-only reference has no stored value to restore.
+      
       if (typeof payload.values?.[name] !== 'string') {
         skipped.push(name)
         continue
@@ -875,8 +807,8 @@ export async function writeSecrets(
     }
     refValues[name] = value
   }
-  // Values the reference list did not name are still restorable; a payload from
-  // an older version may only carry the mapping.
+  
+  
   for (const [name, value] of Object.entries(payload.values ?? {})) {
     if (typeof value !== 'string' || value === '') continue
     if (!isCredentialReference(name)) continue
@@ -934,7 +866,7 @@ export async function writeSecrets(
     return { updatedRefs, updatedRecords, skipped, warnings }
   }
 
-  // Fallback: rewrite the document atomically.
+  
   let existing: ParsedCredentialsDocument | null = null
   try {
     existing = await readDocumentFromDisk(path)

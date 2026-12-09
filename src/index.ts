@@ -1,16 +1,4 @@
-/**
- * Host entry of **DSH 配置与插件同步 / DSH Config & Plugin Sync**.
- *
- * Wires the platform pieces together and keeps itself inert when an optional
- * Host service is missing: the plugin never throws during profile boot, because
- * a thrown plugin load can take the whole DSH profile down.
- *
- * No runtime dependency on any `@deepseek-ai/*` package is used: services are
- * reached through `ctx.get()` / `ctx.inject()` and the browser half through the
- * Harness module table. This keeps the published plugin installable on a
- * Harness whose internals moved.
- * @module index
- */
+
 
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -50,13 +38,13 @@ import type {
 } from './dsh.js'
 import type { BackendConfig, CollectorServices, SyncConfig } from './types.js'
 
-/** Cordis plugin name; equals the bundle row id and the npm package name. */
+
 export const name = PACKAGE_NAME
 
-/** No hard service dependency: every service is feature-detected. */
+
 export const inject: string[] = []
 
-/** Read this plugin's own version from its package manifest. */
+
 async function readPluginVersion(): Promise<string> {
   try {
     const manifestUrl = new URL('../package.json', import.meta.url)
@@ -68,14 +56,7 @@ async function readPluginVersion(): Promise<string> {
   }
 }
 
-/**
- * Read the running DSH version.
- *
- * The desktop application and the `dsh` CLI package under the profile are
- * separate installs and can disagree, so the running application bundle is
- * asked first; a plain Node host fails those candidates and falls back to the
- * installed CLI package.
- */
+
 async function readDshVersion(dshHome: string, profile: string): Promise<string> {
   const electron = process as NodeJS.Process & { resourcesPath?: string }
   const resources = typeof electron.resourcesPath === 'string' ? electron.resourcesPath : ''
@@ -102,14 +83,14 @@ async function readDshVersion(dshHome: string, profile: string): Promise<string>
   return 'unknown'
 }
 
-/** Immutable-ish state of one running plugin instance. */
+
 interface RunningPlugin {
   scheduler: AutoSyncScheduler
   engine: SyncEngine
   logger: FileSyncLogger
 }
 
-/** Plugin entry point. */
+
 export function apply(ctx: DshContext): void {
   let running: RunningPlugin | null = null
   let disposed = false
@@ -174,9 +155,9 @@ export function apply(ctx: DshContext): void {
       createBackend: config => {
         const selected = selectBackendConfig(config)
         return createBackend(selected, {
-          // One cache directory per destination: switching stores must never
-          // reuse another store's work tree, or its documents would leak into
-          // the new one.
+          
+          
+          
           workDir: join(paths.workDir, cacheKeyFor(config, activeProfile)),
           storePath: DEFAULT_STORE_PATH,
           logger,
@@ -213,8 +194,8 @@ export function apply(ctx: DshContext): void {
       ctx.on(
         'plugin-manager/changed' as never,
         (() => {
-          // Never throws into the Host: a change notification must not break the
-          // operation that produced it.
+          
+          
           try {
             engine.invalidate()
             scheduler.notifyPluginChange()
@@ -225,7 +206,7 @@ export function apply(ctx: DshContext): void {
       ),
     )
 
-    // Surface whether the tool registry is available, without failing the boot.
+    
     const tools = ctx.get('tools') as DshToolRegistry | undefined
     logger.info(`${TITLE_ZH} / ${TITLE_EN} 已加载`, {
       version: pluginVersion,
@@ -267,20 +248,14 @@ export function apply(ctx: DshContext): void {
   }, `${PACKAGE_NAME}: lifecycle`)
 }
 
-/** Pick the configured backend block out of the whole plugin configuration. */
+
 function selectBackendConfig(config: SyncConfig): BackendConfig {
   if (config.backendKind === 'git') return config.git
   if (config.backendKind === 'webdav') return config.webdav
   return config.s3
 }
 
-/**
- * Cache directory name for one destination.
- *
- * Derived from the non-secret identity of the configured store (kind, address,
- * branch/prefix) plus the profile, so two different stores can never share a
- * git work tree. A hash keeps the directory name short and path-safe.
- */
+
 function cacheKeyFor(config: SyncConfig, profile: string): string {
   const identity =
     config.backendKind === 'git'
@@ -291,7 +266,7 @@ function cacheKeyFor(config: SyncConfig, profile: string): string {
   return createHash('sha256').update(`${identity}\n${profile}`).digest('hex').slice(0, 16)
 }
 
-/** Default HTTPS username for well-known Git providers. */
+
 function defaultGitUsername(repoUrl: string): string {
   const lower = repoUrl.toLowerCase()
   if (lower.includes('github.com')) return 'x-access-token'
@@ -300,12 +275,12 @@ function defaultGitUsername(repoUrl: string): string {
   return 'git'
 }
 
-/** Device identity must exist before the state store default is built. */
+
 const deviceHolder: { value: ReturnType<typeof createDeviceInfo> } = {
   value: { id: '', name: '', platform: process.platform, arch: process.arch, dshVersion: '', pluginVersion: '' },
 }
 
-/** List the profiles present in this DSH home, always including the active one. */
+
 async function listProfiles(profilesRoot: string, activeProfile: string): Promise<string[]> {
   const names = new Set<string>([activeProfile])
   try {
@@ -328,5 +303,5 @@ async function listProfiles(profilesRoot: string, activeProfile: string): Promis
   return [...names].sort()
 }
 
-/** Re-exported for tests and for a future service surface. */
+
 export { apply as start, name as pluginName, createEngine, APP_DIR_NAME }

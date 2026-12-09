@@ -1,12 +1,4 @@
-/**
- * In-memory {@link SyncBackend} for tests.
- *
- * The engine only talks to a backend through the interface, so the whole
- * read/plan/write cycle can be exercised without a network, a git binary, or a
- * bucket. It also models the one behavior the real backends promise: a write
- * whose `expectedRevision` is stale is rejected as a conflict.
- * @module tests/helpers/memory-backend
- */
+
 
 import type {
   BackendKind,
@@ -19,27 +11,27 @@ import type {
 } from '../../src/types.js'
 import { SyncError } from '../../src/core/errors.js'
 
-/** Options of the in-memory backend. */
+
 export interface MemoryBackendOptions {
   kind?: BackendKind
-  /** Seed documents, as store-relative paths. */
+  
   files?: Record<string, string>
   destination?: string
 }
 
-/** A backend whose whole state lives in a map. */
+
 export interface MemoryBackend extends SyncBackend {
-  /** Current store-relative documents. */
+  
   snapshot(): Record<string, string>
-  /** Every write the engine performed, newest last. */
+  
   writes(): Array<{ files: string[]; deletions: string[]; message: string; revision: number }>
-  /** Force the next write to fail once with a conflict. */
+  
   failNextWriteWithConflict(): void
-  /** Simulate another device pushing a document. */
+  
   foreignWrite(path: string, content: string): void
 }
 
-/** Create one in-memory backend. */
+
 export function createMemoryBackend(options: MemoryBackendOptions = {}): MemoryBackend {
   let files = new Map<string, Uint8Array>()
   for (const [path, content] of Object.entries(options.files ?? {})) {

@@ -1,13 +1,4 @@
-/**
- * S3-compatible backend tests against an in-process, signature-verifying server.
- *
- * The server does not trust the client: it recomputes the SigV4 canonical
- * request from the received method, path, query, headers and body (with a
- * reference implementation written independently in this file) and rejects any
- * mismatch with a `403 SignatureDoesNotMatch`. That makes the test a real check
- * of the signer rather than of the client's own bookkeeping. ListObjectsV2 is
- * emulated with continuation tokens so pagination is exercised offline.
- */
+
 
 import { createHash, createHmac } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -21,13 +12,13 @@ import { createNullLogger } from '../../src/core/logger.js'
 import { SyncError } from '../../src/core/errors.js'
 import type { CommitTrailers, S3BackendConfig, SyncBackend } from '../../src/types.js'
 
-/** One stored object of the fake bucket. */
+
 interface StoredObject {
   bytes: Buffer
   etag: string
 }
 
-/** RFC 3986 encoding, implemented independently of the backend. */
+
 function encode(value: string, encodeSlash = true): string {
   let out = ''
   for (const char of value) {
@@ -49,7 +40,7 @@ function encode(value: string, encodeSlash = true): string {
   return out
 }
 
-/** Reference canonical URI: each segment decoded and encoded exactly once. */
+
 function canonicalUri(pathname: string): string {
   const raw = pathname === '' ? '/' : pathname
   return raw
@@ -66,7 +57,7 @@ function canonicalUri(pathname: string): string {
     .join('/')
 }
 
-/** Reference canonical query string. */
+
 function canonicalQuery(search: string): string {
   const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
   const pairs: Array<[string, string]> = []
@@ -79,7 +70,7 @@ function canonicalQuery(search: string): string {
   return pairs.map(([name, value]) => `${name}=${value}`).join('&')
 }
 
-/** Escape text for an XML document. */
+
 function xmlEscape(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -88,7 +79,7 @@ function xmlEscape(value: string): string {
     .replace(/"/g, '&quot;')
 }
 
-/** Format an S3 XML error body. */
+
 function errorXml(code: string, message: string): string {
   return (
     '<?xml version="1.0" encoding="UTF-8"?>' +
@@ -96,7 +87,7 @@ function errorXml(code: string, message: string): string {
   )
 }
 
-/** A tiny in-memory S3 whose signatures are verified independently. */
+
 class FakeS3Server {
   readonly bucket = 'test-bucket'
   readonly region = 'us-east-1'
@@ -105,14 +96,14 @@ class FakeS3Server {
   readonly objects = new Map<string, StoredObject>()
   readonly signatureFailures: string[] = []
   readonly requests: Array<{ method: string; path: string; query: string }> = []
-  /** Objects returned per ListObjectsV2 page, whatever the client asks for. */
+  
   pageSize = 1_000
-  /** Answer every request with 403 (authentication failure). */
+  
   denyAll = false
-  /** Force the next PUT to answer 412. */
+  
   failNextPutWith412 = false
   putCount = 0
-  /** Whether any request carried a session token header. */
+  
   sawSessionToken = false
 
   private server: Server | null = null
@@ -137,7 +128,7 @@ class FakeS3Server {
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
 
-  /** Store an object directly, as an external writer would. */
+  
   seed(key: string, content: string): void {
     this.objects.set(key, { bytes: Buffer.from(content, 'utf8'), etag: this.etagOf(Buffer.from(content, 'utf8')) })
   }
@@ -146,7 +137,7 @@ class FakeS3Server {
     return `"${createHash('sha1').update(bytes).digest('hex')}"`
   }
 
-  /** Verify the SigV4 signature of one request against an independent reference. */
+  
   private verifySignature(request: IncomingMessage, body: Buffer): boolean {
     const authorization = request.headers.authorization
     if (typeof authorization !== 'string') return false
@@ -353,7 +344,7 @@ class FakeS3Server {
   }
 }
 
-/** Canonical trailers of one write. */
+
 function trailers(overrides: Partial<CommitTrailers> = {}): CommitTrailers {
   return {
     operation: 'backup',
@@ -366,7 +357,7 @@ function trailers(overrides: Partial<CommitTrailers> = {}): CommitTrailers {
   }
 }
 
-/** Encode text as UTF-8 bytes. */
+
 function utf8(text: string): Uint8Array {
   return new TextEncoder().encode(text)
 }

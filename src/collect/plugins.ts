@@ -1,19 +1,4 @@
-/**
- * Plugin inventory collection.
- *
- * The inventory records *what is installed and how to reinstall it*, never the
- * plugin's code: no `node_modules` tree, no tarball, no local directory contents
- * are ever read — at most a plugin's own `package.json` for its version.
- *
- * `ctx.pluginManager` is the primary source because it also knows about
- * installation-provided bundles that the profile manifest does not list. When
- * it is absent or broken the profile's `package.json` dependencies plus the
- * patch entry ids are the fallback: a degraded but useful inventory.
- *
- * A plugin that cannot be inspected is still listed, with `error` set; nothing
- * here throws for a single bad plugin.
- * @module collect/plugins
- */
+
 
 import { execFile } from 'node:child_process'
 import { lstat, realpath } from 'node:fs/promises'
@@ -36,65 +21,65 @@ import type {
   SyncLogger,
 } from '../types.js'
 
-/** Conservative npm package-name pattern (also used to guard path reads). */
+
 const NPM_NAME_PATTERN = /^(?:@[A-Za-z0-9][A-Za-z0-9._-]*\/)?[A-Za-z0-9][A-Za-z0-9._-]*$/
 
-/** Exact-version spec: `1.2.3`, `v1.2.3`, `1.2.3-rc.1`. */
+
 const EXACT_VERSION = /^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/
 
-/** npm dist-tag or wildcard, which is a pinned-looking but unpinned version. */
+
 const NPM_TAG_SPEC = /^(?:latest|next|beta|alpha|rc|canary|stable|\*|x)$/i
 
-/** npm version range (`^1.2.3`, `~1.2`, `>=2`, `1.x`). */
+
 const NPM_RANGE_SPEC = /^(?:[\^~]|>=?|<=?|=)?\s*v?\d+(?:\.\d+){0,2}(?:[-+][0-9A-Za-z.-]+)?$/
 
-/** One patch entry the inventory fallback may turn into a record. */
+
 export interface PatchEntryRef {
   id: string
   name?: string
   disabled?: boolean
 }
 
-/** Options of {@link collectPlugins}. */
+
 export interface PluginsCollectOptions {
-  /** Profile name stamped into every record. */
+  
   profile: string
-  /** Absolute profile directory; null when it could not be resolved. */
+  
   profileDir: string | null
-  /** Profile dependency map (`package.json` `dependencies`). */
+  
   dependencies: Record<string, string>
-  /** Parsed entries, used for enablement and patch-only plugins. */
+  
   entries?: readonly ConfigEntryRecord[]
-  /** `ctx.pluginManager`, feature-detected by the caller. */
+  
   pluginManager?: unknown
-  /** `process.platform`, stamped into every record. */
+  
   platform?: string
-  /** Logger for non-fatal problems. */
+  
   logger?: SyncLogger
-  /** Aborted when the caller cancels collection. */
+  
   signal?: AbortSignal
 }
 
-/** Result of scanning one profile's plugin inventory. */
+
 export interface PluginsCollectResult {
   plugins: PluginRecord[]
   warnings: string[]
-  /** Which source produced the records. */
+  
   source: 'plugin-manager' | 'profile-manifest'
 }
 
-/** Normalized origin classification for one install spec. */
+
 interface OriginInfo {
   origin: PluginOrigin
-  /** Sanitized, storeable spec; never contains a URL password. */
+  
   source?: string
-  /** Reproducible install spec, or null when there is none. */
+  
   installSpec: string | null
-  /** Absolute local directory, display-only (never synchronized as code). */
+  
   localPath?: string
 }
 
-/** Everything the record builders share while one profile is scanned. */
+
 interface ScanContext {
   profile: string
   profileDir: string | null
@@ -103,30 +88,30 @@ interface ScanContext {
   entries: readonly ConfigEntryRecord[]
 }
 
-/** Whether a value is any non-array object (Host DTOs may be class instances). */
+
 function isRecordObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-/** Read a trimmed non-empty string, or undefined. */
+
 function safeText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
   return trimmed === '' ? undefined : trimmed
 }
 
-/** Strip a `file:` prefix. */
+
 function stripFileProtocol(spec: string): string {
   return spec.replace(/^file:/i, '')
 }
 
-/** Whether a spec points at a tarball. */
+
 function isTarballSpec(spec: string): boolean {
   const withoutQuery = stripFileProtocol(spec).split(/[?#]/)[0] ?? ''
   return /\.(?:tgz|tar\.gz)$/i.test(withoutQuery)
 }
 
-/** Whether a spec is a git source (scheme, scp-like, or GitHub shorthand). */
+
 function isGitSpec(spec: string): boolean {
   if (/^(?:git\+|git:|github:|gitlab:|bitbucket:)/i.test(spec)) return true
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(spec)) return /^(?:https?|ssh|git|git\+https|git\+ssh|sftp):/i.test(spec)
@@ -135,7 +120,7 @@ function isGitSpec(spec: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*(?:#.*)?$/.test(spec)
 }
 
-/** Whether a spec is an explicit local path or local protocol. */
+
 function isLocalSpec(spec: string): boolean {
   if (/^(?:file|link|workspace):/i.test(spec)) return true
   if (isAbsolute(spec) || /^[A-Za-z]:[\\/]/.test(spec)) return true
@@ -145,7 +130,7 @@ function isLocalSpec(spec: string): boolean {
   return !NPM_NAME_PATTERN.test(spec) && /[\\/]/.test(spec)
 }
 
-/** Whether a spec is a registry (npm) spec. */
+
 function isNpmSpec(spec: string): boolean {
   if (NPM_NAME_PATTERN.test(spec)) return true
   if (NPM_RANGE_SPEC.test(spec) || NPM_TAG_SPEC.test(spec)) return true
@@ -158,18 +143,24 @@ function isNpmSpec(spec: string): boolean {
   return false
 }
 
-/** Whether a git/tarball URL embeds a userinfo password. */
 function hasUrlCredentials(spec: string): boolean {
-  return /^[a-z][a-z0-9+.-]*:\/\/[^/\s@]+:[^/\s@]+@/i.test(spec)
+  if (/^[a-z][a-z0-9+.-]*:\/\/[^/\s@]+:[^/\s@]+@/i.test(spec)) return true
+  try {
+    const url = new URL(spec)
+    if (url.password !== '') return true
+    return /^(?:https?|git\+https?):$/.test(url.protocol) && url.username !== ''
+  } catch {
+    return false
+  }
 }
 
-/** A source string safe to show and store. */
+
 function sanitizeSource(spec: string): string {
   if (hasUrlCredentials(spec)) return sanitizeUrl(spec)
   return redactText(spec)
 }
 
-/** Classify a git source. */
+
 function classifyGit(spec: string): OriginInfo {
   const credentialed = hasUrlCredentials(spec)
   return {
@@ -179,7 +170,7 @@ function classifyGit(spec: string): OriginInfo {
   }
 }
 
-/** Classify a tarball source. */
+
 function classifyTarball(spec: string, profileDir: string | null): OriginInfo {
   const path = stripFileProtocol(spec)
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(path)) {
@@ -197,7 +188,7 @@ function classifyTarball(spec: string, profileDir: string | null): OriginInfo {
   return { origin: 'tarball', source: path, installSpec: path }
 }
 
-/** Classify a local path/protocol. */
+
 function classifyLocal(spec: string, profileDir: string | null): OriginInfo {
   if (/^workspace:/i.test(spec)) return { origin: 'local-path', installSpec: null }
   const pathPart = stripFileProtocol(spec)
@@ -210,15 +201,15 @@ function classifyLocal(spec: string, profileDir: string | null): OriginInfo {
         ? resolve(profileDir, expanded)
         : undefined
   const info: OriginInfo = { origin: 'local-path', installSpec: null }
-  // A `link:`/`file:` spec is itself the storeable source; a bare absolute path
-  // is not, because it names a directory on this device only.
+  
+  
   if (/^(?:link|file|workspace):/i.test(spec)) info.source = sanitizeSource(spec)
   else if (spec.startsWith('~') || spec.startsWith('./') || spec.startsWith('../')) info.source = spec
   if (localPath !== undefined) info.localPath = localPath
   return info
 }
 
-/** Classify one install source spec; a linked directory always means local-path. */
+
 function classifySource(
   specInput: unknown,
   options: { linkedDir: string | null; profileDir: string | null },
@@ -235,7 +226,7 @@ function classifySource(
   return { origin: 'unknown', installSpec: null }
 }
 
-/** Resolve a dependency to a symlink target inside the profile's node_modules. */
+
 async function resolveLinkedPackage(profileDir: string | null, name: string): Promise<string | null> {
   if (profileDir === null || !NPM_NAME_PATTERN.test(name)) return null
   const candidate = join(profileDir, 'node_modules', name)
@@ -252,7 +243,7 @@ async function resolveLinkedPackage(profileDir: string | null, name: string): Pr
   }
 }
 
-/** Read a plugin's installed version from its own `package.json` only. */
+
 async function readInstalledVersion(context: ScanContext, name: string, localPath: string | undefined): Promise<string | null> {
   const candidates: string[] = []
   if (localPath !== undefined) candidates.push(join(localPath, 'package.json'))
@@ -270,7 +261,7 @@ async function readInstalledVersion(context: ScanContext, name: string, localPat
   return null
 }
 
-/** Compute the reproducible install spec for one record. */
+
 function resolveInstallSpec(name: string, origin: OriginInfo, version: string | null): string | null {
   if (origin.origin === 'npm') {
     return version !== null && EXACT_VERSION.test(version) ? `${name}@${version}` : null
@@ -279,7 +270,7 @@ function resolveInstallSpec(name: string, origin: OriginInfo, version: string | 
   return null
 }
 
-/** Whether the plugin may be synchronized from this device at all. */
+
 function computeSyncable(args: {
   builtIn: boolean
   name: string
@@ -287,18 +278,18 @@ function computeSyncable(args: {
   installSpec: string | null
 }): boolean {
   if (args.builtIn) return false
-  // The sync tool never backs itself up into its own store: restoring it on a
-  // device that has deliberately not installed it would be surprising.
+  
+  
   if (args.name === PACKAGE_NAME) return false
   if (args.name.startsWith('cordis:')) return false
-  // Local plugins synchronize as metadata only (their code is never copied), so
-  // the other device can at least see what is missing.
+  
+  
   if (args.origin === 'local-path') return true
   if (args.origin === 'official' || args.origin === 'unknown') return false
   return args.installSpec !== null
 }
 
-/** Read a localized `meta.title`. */
+
 function titleOf(meta: unknown): string | undefined {
   if (!isRecordObject(meta)) return undefined
   const title = meta['title']
@@ -314,7 +305,7 @@ function titleOf(meta: unknown): string | undefined {
   return undefined
 }
 
-/** Find the plugin info row that corresponds to one bundle row. */
+
 function findPluginInfo(
   plugins: readonly DshPluginInfo[],
   query: { moduleName: string; entryId?: string; patchId?: string },
@@ -332,7 +323,7 @@ function findPluginInfo(
   return byModule
 }
 
-/** Build the `rows` of one bundle, taking per-row enablement from the plugin list. */
+
 function buildRows(bundle: DshBundleInfo, plugins: readonly DshPluginInfo[]): PluginRowRecord[] {
   const rows: PluginRowRecord[] = []
   const bundleName = safeText(bundle.name) ?? ''
@@ -368,7 +359,7 @@ function buildRows(bundle: DshBundleInfo, plugins: readonly DshPluginInfo[]): Pl
   return rows
 }
 
-/** Human-readable error for a bundle the Host could not fully load. */
+
 function bundleErrorText(bundle: DshBundleInfo): string | undefined {
   if (isRecordObject(bundle.error)) {
     const code = safeText(bundle.error['code']) ?? 'unknown error'
@@ -383,7 +374,7 @@ function bundleErrorText(bundle: DshBundleInfo): string | undefined {
 
 const execFileAsync = promisify(execFile)
 
-/** Run one git command, returning null on any failure (git may be absent). */
+
 async function gitText(cwd: string, args: readonly string[]): Promise<string | null> {
   try {
     const result = await execFileAsync('git', ['-C', cwd, ...args], {
@@ -396,11 +387,11 @@ async function gitText(cwd: string, args: readonly string[]): Promise<string | n
   }
 }
 
-/** Parse a GitHub remote URL into `owner/repo`, or null for anything else. */
+
 export function parseGithubRemote(url: string): { owner: string; repo: string } | null {
   const trimmed = url.trim()
   if (trimmed === '') return null
-  // https://github.com/owner/repo(.git) | git@github.com:owner/repo(.git) | ssh://git@github.com/owner/repo
+  
   const match = /(?:^|@|\/\/)github\.com[:/]+([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(trimmed)
   if (match === null) return null
   const owner = match[1] ?? ''
@@ -409,37 +400,29 @@ export function parseGithubRemote(url: string): { owner: string; repo: string } 
   return { owner, repo }
 }
 
-/** Facts about a local git checkout of a plugin. */
+
 export interface CheckoutFacts {
-  /** Repository root (the directory holding `.git`). */
+  
   root: string
-  /** Plugin directory relative to the root, POSIX style ('' for a root package). */
+  
   relativeDir: string
-  /** Raw remote URL of the remote that carries HEAD (prefers `origin`, then the first). */
+  
   remoteUrl: string | null
-  /** GitHub coordinates, when the remote is on github.com. */
+  
   github: { owner: string; repo: string } | null
-  /** HEAD commit, or null when the checkout has no commit. */
+  
   commit: string | null
-  /** Current branch, or null when detached. */
+  
   branch: string | null
-  /** Whether HEAD is contained in the remote-tracking branch (i.e. pushed). */
+  
   pushed: boolean
-  /** Whether the package's `main` file exists in the committed tree. */
+  
   hasMain: boolean
-  /** Whether the repository root is itself this package (not a monorepo). */
+  
   rootPackage: boolean
 }
 
-/**
- * Inspect a local directory as a git checkout of a plugin.
- *
- * This is what lets a `link:`-installed plugin that is really a clean GitHub
- * checkout become restorable on another device: the inventory records
- * `github:owner/repo#<commit>` instead of "a directory on this machine".
- * Nothing is installed and no network call is made — only local git state and
- * the committed tree are read.
- */
+
 export async function inspectCheckout(
   pluginDir: string,
   options: { packageName: string; mainFile?: string | undefined },
@@ -469,16 +452,7 @@ export async function inspectCheckout(
   const branchRaw = (await gitText(root, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? ''
   const branch = branchRaw === '' || branchRaw === 'HEAD' ? null : branchRaw
 
-  /**
-   * Pick the remote that actually carries this commit.
-   *
-   * A checkout can have several remotes — the common shape here is `origin`
-   * pointing at the upstream project and a personal remote (say `github`)
-   * pointing at the user's fork. Choosing `origin` blindly would advertise the
-   * upstream URL for a commit it does not even contain. The remote whose
-   * tracking branch contains HEAD is the right source, and it doubles as the
-   * proof that the commit is published.
-   */
+  
   let pushed = false
   let remoteUrl: string | null = null
   const candidates: Array<{ name: string; url: string; contains: boolean }> = []
@@ -539,7 +513,7 @@ export async function inspectCheckout(
   }
 }
 
-/** Build the common tail of a record from its origin and version facts. */
+
 async function finalizeRecord(args: {
   id: string
   name: string
@@ -576,9 +550,9 @@ async function finalizeRecord(args: {
   if (args.originInfo.source !== undefined) record.source = args.originInfo.source
   if (args.error !== undefined) record.error = redactText(args.error)
 
-  // A `link:` plugin that is really a clean GitHub checkout can be restored on
-  // another device from that repository; record the reproducible spec instead
-  // of "a directory on this machine".
+  
+  
+  
   if (!args.builtIn && args.originInfo.origin === 'local-path' && args.originInfo.localPath !== undefined) {
     const checkout = await resolveRestorableCheckout(args.name, args.originInfo.localPath)
     if (checkout !== null) {
@@ -593,15 +567,7 @@ async function finalizeRecord(args: {
   return record
 }
 
-/**
- * Turn a local plugin checkout into a GitHub install spec, when that is honest.
- *
- * Conditions: the directory is a git checkout whose root package *is* the
- * plugin (a monorepo cannot be installed by repository spec), the remote is on
- * GitHub, HEAD is already pushed (otherwise the commit would not exist for the
- * other device), and the built entry point is committed (DSH's pnpm install
- * blocks build scripts, so a repository without `lib/` cannot work).
- */
+
 export async function resolveRestorableCheckout(
   name: string,
   localPath: string,
@@ -609,8 +575,8 @@ export async function resolveRestorableCheckout(
   const manifest = parseJson<{ name?: unknown; main?: unknown; module?: unknown }>(
     (await readTextFile(join(localPath, 'package.json'))) ?? '',
   )
-  // The directory must really be this package; a stray checkout of some other
-  // project must never be advertised as the plugin's source.
+  
+  
   if (manifest === null || manifest.name !== name) return null
   const mainFile =
     typeof manifest.main === 'string' && manifest.main.trim() !== ''
@@ -623,9 +589,9 @@ export async function resolveRestorableCheckout(
   if (!facts.pushed || !facts.hasMain) return null
   const slug = `${facts.github.owner}/${facts.github.repo}`
 
-  // A single-package repository installs by repository spec. A package inside a
-  // monorepo installs from the same repository plus pnpm's `&path:` selector,
-  // which is how a workspace plugin stays reproducible without a second repo.
+  
+  
+  
   if (facts.rootPackage) {
     return {
       source: facts.branch === null ? `github:${slug}` : `github:${slug}#${facts.branch}`,
@@ -640,7 +606,7 @@ export async function resolveRestorableCheckout(
   }
 }
 
-/** Build one record from a plugin-manager bundle row. */
+
 async function buildBundleRecord(
   bundle: DshBundleInfo,
   plugins: readonly DshPluginInfo[],
@@ -689,7 +655,7 @@ async function buildBundleRecord(
   })
 }
 
-/** Build one record for a plugin entry that no bundle claims (an orphan). */
+
 async function buildOrphanRecord(plugin: DshPluginInfo, context: ScanContext): Promise<PluginRecord | null> {
   const moduleName = safeText(plugin.moduleName)
   const entryId = safeText(plugin.entryId)
@@ -722,7 +688,7 @@ async function buildOrphanRecord(plugin: DshPluginInfo, context: ScanContext): P
   })
 }
 
-/** Build records from plugin-manager bundles, then add bundle-less orphan rows. */
+
 async function buildFromManager(
   bundles: readonly unknown[],
   plugins: readonly unknown[],
@@ -751,7 +717,7 @@ async function buildFromManager(
   return records
 }
 
-/** Patch entries that carry a module name, keyed by that module name. */
+
 function entriesByModule(entries: readonly ConfigEntryRecord[]): Map<string, ConfigEntryRecord[]> {
   const byModule = new Map<string, ConfigEntryRecord[]>()
   for (const entry of entries) {
@@ -764,7 +730,7 @@ function entriesByModule(entries: readonly ConfigEntryRecord[]): Map<string, Con
   return byModule
 }
 
-/** Build the `rows` of a manifest record from the entries that declare it. */
+
 function rowsFromEntries(name: string, entries: readonly ConfigEntryRecord[]): PluginRowRecord[] {
   const rows: PluginRowRecord[] = []
   for (const entry of entries) {
@@ -777,7 +743,7 @@ function rowsFromEntries(name: string, entries: readonly ConfigEntryRecord[]): P
   return rows
 }
 
-/** Build records from a profile package.json: the degraded fallback path. */
+
 async function buildFromProfileManifest(context: ScanContext): Promise<PluginRecord[]> {
   const records: PluginRecord[] = []
   const byModule = entriesByModule(context.entries)
@@ -793,8 +759,8 @@ async function buildFromProfileManifest(context: ScanContext): Promise<PluginRec
     const version =
       dependencyVersion ?? (await readInstalledVersion(context, trimmed, originInfo.localPath))
     const rows = rowsFromEntries(trimmed, context.entries)
-    // The manifest does not record enablement; a patch row that disables every
-    // declaration of the module is the only local evidence of "off".
+    
+    
     const enabled = rows.length === 0 ? true : rows.some(row => row.enabled)
     if (rows.length === 0) rows.push({ moduleName: trimmed, enabled: true })
     records.push(
@@ -811,9 +777,9 @@ async function buildFromProfileManifest(context: ScanContext): Promise<PluginRec
     )
   }
 
-  // Patch entries that no dependency covers: a plugin inserted directly into a
-  // patch file, or a `file:` plugin the user loaded by path. Official modules
-  // are skipped because their rows belong to a bundle, not to an install.
+  
+  
+  
   const covered = new Set(Object.keys(context.dependencies))
   for (const entry of context.entries) {
     const name = entry.name
@@ -839,7 +805,7 @@ async function buildFromProfileManifest(context: ScanContext): Promise<PluginRec
   return records
 }
 
-/** Merge records observed twice (same id) without losing rows or metadata. */
+
 function dedupeRecords(records: readonly PluginRecord[]): PluginRecord[] {
   const byId = new Map<string, PluginRecord>()
   for (const record of records) {
@@ -865,7 +831,7 @@ function dedupeRecords(records: readonly PluginRecord[]): PluginRecord[] {
   return [...byId.values()]
 }
 
-/** Whether the plugin manager can be used at all. */
+
 function usableManager(manager: unknown): DshPluginManager | null {
   if (!isRecordObject(manager)) return null
   const listBundles = manager['listBundles']
@@ -874,13 +840,7 @@ function usableManager(manager: unknown): DshPluginManager | null {
   return manager as unknown as DshPluginManager
 }
 
-/**
- * Collect one profile's plugin inventory.
- *
- * Prefers the Host plugin manager and falls back to the profile manifest when
- * it is missing, throws, or returns nothing while dependencies exist. The
- * result is sorted by id so a snapshot is deterministic.
- */
+
 export async function collectPlugins(options: PluginsCollectOptions): Promise<PluginsCollectResult> {
   const warnings: string[] = []
   const context: ScanContext = {
@@ -938,12 +898,12 @@ export async function collectPlugins(options: PluginsCollectOptions): Promise<Pl
   return { plugins, warnings, source }
 }
 
-/** Whether a thrown value is an abort. */
+
 function isAbort(error: unknown): boolean {
   return error instanceof Error && (error.name === 'AbortError' || error.message.includes('cancelled'))
 }
 
-/** Throw a cancellation error when the caller aborted. */
+
 function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted === true) {
     const error = new Error('plugin inventory collection was cancelled')

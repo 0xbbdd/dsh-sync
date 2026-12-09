@@ -1,18 +1,4 @@
-/**
- * The synchronized store: one document per profile section, plus a manifest.
- *
- * This module owns the on-disk layout and nothing else. It never looks at what
- * a section *means*: it reads documents, hands the engine parsed sections, and
- * writes back whatever the engine decided, with a monotonic revision and
- * per-document digests so a status read can tell "changed" from "identical"
- * without parsing everything.
- *
- * Writes are compare-and-set: a backend that notices another device pushed
- * between the read and the write rejects it, and the optional `rebuild`
- * callback lets the engine merge again against the fresh state instead of
- * clobbering it.
- * @module engine/repository
- */
+
 
 import { SECTION_IDS, SCHEMA_VERSION } from '../types.js'
 import type {
@@ -32,59 +18,56 @@ import { sha256Bytes, sha256Text } from '../core/hash.js'
 import { parseJson } from '../core/json.js'
 import { normalizeStorePath } from '../core/paths.js'
 
-/** File names inside the store. */
+
 export const STORE_FILES = {
   manifest: 'manifest.json',
   devicePrefix: 'devices/',
   profilePrefix: 'profiles/',
 } as const
 
-/** Everything one read produced. */
+
 export interface StoreContents {
-  /** Store revision reported by the backend. */
+  
   revision: string | null
-  /** Raw documents by store-relative path. */
+  
   files: Map<string, Uint8Array>
-  /** Parsed root manifest, or null while the store is empty. */
+  
   manifest: StoreManifest | null
-  /** profile name → section id → parsed section. */
+  
   profiles: Map<string, Map<SectionId, AnyRemoteSection>>
-  /** device id → last pushed snapshot. */
+  
   devices: Map<string, DeviceSnapshotDocument>
 }
 
-/** One change the engine wants written. */
+
 export interface StoreChange {
   profile: string
-  /** Sections to replace wholesale. A section the engine did not touch is preserved. */
+  
   sections: Partial<Record<SectionId, AnyRemoteSection>>
-  /** Device snapshot to store. */
+  
   device?: DeviceSnapshotDocument
-  /** Extra documents the engine produces (rollback snapshots). */
+  
   extraFiles?: Map<string, Uint8Array>
-  /** Extra store-relative paths to delete. */
+  
   extraDeletions?: string[]
-  /** Commit subject or write note. */
+  
   message: string
-  /** Trailers recorded with the write. */
+  
   trailers: Record<string, string>
-  /**
-   * Recompute the change against a freshly read store after a concurrent
-   * write was detected. Returning null abandons the write with the conflict.
-   */
+  
   rebuild?: (contents: StoreContents) => Promise<StoreChange | null>
-  /** Skip the actual write (dry run). */
+  
   dryRun?: boolean
   signal?: AbortSignal
 }
 
-/** Read and write a synchronized store. */
+
 export interface Repository {
   read(signal?: AbortSignal): Promise<StoreContents>
   write(change: StoreChange): Promise<StoreWriteResult>
 }
 
-/** Create a repository over one backend. */
+
 export function createRepository(options: {
   backend: SyncBackend
   logger: SyncLogger
@@ -151,7 +134,7 @@ export function createRepository(options: {
   return { read, write }
 }
 
-/** Parse a raw backend snapshot into typed documents. */
+
 export function parseContents(snapshot: StoreSnapshot, logger: SyncLogger): StoreContents {
   const files = new Map<string, Uint8Array>()
   for (const [path, data] of snapshot.files) {
@@ -200,14 +183,14 @@ export function parseContents(snapshot: StoreSnapshot, logger: SyncLogger): Stor
   return { revision: snapshot.revision, files, manifest, profiles, devices }
 }
 
-/** One planned write: the request plus the documents it produces. */
+
 interface WritePlan {
   request: StoreWriteRequest
   manifest: StoreManifest
   changedFiles: string[]
 }
 
-/** Build the set of documents one change produces, including a new manifest. */
+
 function buildWritePlan(input: {
   contents: StoreContents
   change: StoreChange
@@ -252,7 +235,7 @@ function buildWritePlan(input: {
     files.delete(normalized)
   }
 
-  // Recompute the manifest from the documents that now exist.
+  
   const deviceIds = new Set<string>(contents.devices.keys())
   if (change.device !== undefined) deviceIds.add(change.device.device.id)
   const profiles = new Map(contents.profiles)
@@ -321,12 +304,12 @@ function buildWritePlan(input: {
   }
 }
 
-/** Store path of one section document. */
+
 export function sectionPath(profile: string, section: SectionId): string {
   return `${STORE_FILES.profilePrefix}${sanitizeProfileName(profile)}/${section}.json`
 }
 
-/** Refuse a profile name that could escape the profile directory. */
+
 function sanitizeProfileName(profile: string): string {
   if (!/^[A-Za-z0-9._-]+$/.test(profile) || profile === '.' || profile === '..') {
     throw new SyncError('invalid-config', `非法 profile 名称 / invalid profile name: ${profile}`)
@@ -334,7 +317,7 @@ function sanitizeProfileName(profile: string): string {
   return profile
 }
 
-/** Device ids are generated locally; refuse anything path-like. */
+
 function sanitizeDeviceId(id: string): string {
   if (!/^[A-Za-z0-9._-]+$/.test(id) || id === '.' || id === '..') {
     throw new SyncError('invalid-config', `非法设备标识 / invalid device id: ${id}`)
@@ -342,7 +325,7 @@ function sanitizeDeviceId(id: string): string {
   return id
 }
 
-/** Read a manifest, tolerating a document from a newer schema. */
+
 function readManifest(bytes: Uint8Array, logger: SyncLogger): StoreManifest | null {
   const parsed = parseJson<StoreManifest>(decode(bytes))
   if (parsed === null || typeof parsed !== 'object') {
@@ -372,7 +355,7 @@ function decode(bytes: Uint8Array): string {
   return new TextDecoder().decode(bytes)
 }
 
-/** Recognize the backend's concurrent-write signal. */
+
 function toConflict(error: unknown): SyncError | null {
   if (error instanceof SyncError && (error.code === 'conflict' || error.code === 'busy')) return error
   const coded = error as { code?: unknown } | null
@@ -380,7 +363,7 @@ function toConflict(error: unknown): SyncError | null {
   return null
 }
 
-/** Fingerprint of the whole document set, for a status read that avoids parsing. */
+
 export function contentsDigest(contents: StoreContents): string {
   const parts: string[] = []
   for (const [path, bytes] of [...contents.files].sort((left, right) => left[0].localeCompare(right[0]))) {
@@ -389,7 +372,7 @@ export function contentsDigest(contents: StoreContents): string {
   return sha256Text(parts.join('\n'))
 }
 
-/** Narrow a section document to its items, defaulting to an empty map. */
+
 export function sectionItems<T>(document: AnyRemoteSection | undefined): Record<string, { value: T; deleted?: boolean; updatedAt: string; updatedBy: string }> {
   if (document === undefined) return {}
   return document.items as unknown as Record<string, { value: T; deleted?: boolean; updatedAt: string; updatedBy: string }>

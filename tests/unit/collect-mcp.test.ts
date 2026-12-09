@@ -1,10 +1,4 @@
-/**
- * Collector tests: MCP server records.
- *
- * Focus: install-method inference for npx / uvx / pip / npm / docker / HTTP,
- * package and version parsing from the argument list, and the promise that only
- * header and environment *names* cross into a record.
- */
+
 
 import { describe, expect, it } from 'vitest'
 import { toConfigEntryRecord, type RawEntry } from '../../src/collect/entries.js'
@@ -17,14 +11,14 @@ import {
 } from '../../src/collect/mcp.js'
 import type { ConfigEntryRecord } from '../../src/types.js'
 
-/** Build an MCP entry the way the collector receives it (already scrubbed). */
+
 function mcpEntry(id: string, config: Record<string, unknown>, disabled = false): ConfigEntryRecord {
   const raw: RawEntry = { id, name: '@deepseek-ai/dsh-mcp-client', config, source: 'config-editor' }
   if (disabled) raw.disabled = true
   return toConfigEntryRecord(raw)
 }
 
-/** A non-MCP entry that must be ignored. */
+
 function otherEntry(id: string, config: Record<string, unknown> = {}): ConfigEntryRecord {
   return toConfigEntryRecord({ id, name: 'dsh-something-else', config, source: 'config-editor' })
 }

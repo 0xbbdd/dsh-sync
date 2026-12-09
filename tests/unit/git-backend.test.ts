@@ -1,12 +1,4 @@
-/**
- * Git backend tests against a real local Git repository.
- *
- * Nothing is mocked: the suite creates a bare repository in a temporary
- * directory, clones it through the backend (which uses the real `git`
- * executable) and exercises reads, commits, trailer parsing, deletions, branch
- * creation, detached work trees and the two-work-tree conflict path that the
- * engine relies on when two devices race.
- */
+
 
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -27,23 +19,23 @@ import type { CommitTrailers, GitBackendConfig, SyncBackend } from '../../src/ty
 
 const execFileAsync = promisify(execFile)
 
-/** Run one git command in a specific directory and return stdout. */
+
 async function git(args: string[], cwd?: string): Promise<string> {
   const result = await execFileAsync('git', args, { cwd, maxBuffer: 4 * 1024 * 1024 })
   return result.stdout
 }
 
-/** Encode text as UTF-8 bytes. */
+
 function utf8(text: string): Uint8Array {
   return new TextEncoder().encode(text)
 }
 
-/** Decode bytes as UTF-8 text. */
+
 function text(bytes: Uint8Array | undefined): string {
   return Buffer.from(bytes ?? new Uint8Array()).toString('utf8')
 }
 
-/** Canonical trailers of one write. */
+
 function trailers(overrides: Partial<CommitTrailers> = {}): CommitTrailers {
   return {
     operation: 'backup',
@@ -63,7 +55,7 @@ describe('git backend', () => {
   let workA: string
   let workB: string
 
-  /** Build one backend over the shared bare repository. */
+  
   const makeBackend = (
     workDir: string,
     overrides: Partial<GitBackendConfig> = {},
@@ -238,7 +230,7 @@ describe('git backend', () => {
     expect(writtenByA.changed).toBe(true)
     expect(writtenByA.retried).toBe(false)
 
-    // B still believes the store is at `baseRevision`; it must not clobber A.
+    
     await expect(
       b.write({
         files: new Map<string, Uint8Array>([['profiles/desktop/plugins.json', utf8('{"plugins":["b"]}')]]),
@@ -249,12 +241,12 @@ describe('git backend', () => {
       }),
     ).rejects.toMatchObject({ code: 'conflict' })
 
-    // A's commit is untouched.
+    
     const afterConflict = await b.read()
     expect(afterConflict.revision).toBe(writtenByA.revision)
     expect(text(afterConflict.files.get('profiles/desktop/plugins.json'))).toBe('{"plugins":["a"]}')
 
-    // The engine re-reads, re-merges and writes again against the fresh revision.
+    
     const merged = await b.write({
       files: new Map<string, Uint8Array>([
         ['profiles/desktop/plugins.json', utf8('{"plugins":["a","b"]}')],
@@ -270,7 +262,7 @@ describe('git backend', () => {
     expect(final.revision).toBe(merged.revision)
     expect(text(final.files.get('profiles/desktop/plugins.json'))).toBe('{"plugins":["a","b"]}')
     expect(text(final.files.get('profiles/desktop/mcp.json'))).toBe('{"servers":[]}')
-    // A's document is preserved: history only ever fast-forwards.
+    
     const log = await git(['log', '--format=%s', '--reverse', 'refs/heads/main'], remote)
     expect(log.trim().split('\n')).toEqual(['write from device a', 'merged write from device b'])
   })
@@ -318,7 +310,7 @@ describe('git backend', () => {
     const backend = createGitBackend(
       {
         kind: 'git',
-        // Port 1 refuses immediately, so this stays a fast offline failure.
+        
         repoUrl: 'http://127.0.0.1:1/team/repo.git',
         branch: 'main',
         authMode: 'https-token',
@@ -431,10 +423,10 @@ describe('git backend', () => {
   })
 
   it('serializes concurrent preparation of the same work directory', async () => {
-    // The engine can run a status read and a diff preview at the same time, and
-    // each creates its own backend instance over the same cache directory. Two
-    // preparations racing on `git remote`/`fetch`/`reset` used to fail with
-    // "remote origin already exists"; the per-work-dir lock makes both succeed.
+    
+    
+    
+    
     const workDir = join(root, 'shared-work')
     const first = makeBackend(workDir)
     const second = makeBackend(workDir)
@@ -447,10 +439,10 @@ describe('git backend', () => {
   })
 
   it('never reuses another store cached documents when the branch is empty', async () => {
-    // A work directory is a cache that survives a configuration change. If the
-    // new destination has no branch yet, the cached HEAD belongs to the *old*
-    // store and must be discarded — otherwise its documents (including its
-    // configuration) would be resurrected in the new store.
+    
+    
+    
+    
     const storeA = makeBackend(workA)
     const seeded = await storeA.write({
       files: new Map([['a.json', utf8('{"a":1}')]]),
@@ -461,7 +453,7 @@ describe('git backend', () => {
     })
     expect(seeded.changed).toBe(true)
 
-    // A different, still-empty remote, sharing A's work directory.
+    
     const otherRemote = join(root, 'other.git')
     await git(['init', '--bare', '-b', 'main', otherRemote])
     const storeB = createGitBackend(
@@ -484,7 +476,7 @@ describe('git backend', () => {
     expect(bTree).toContain('store/b.json')
     expect(bTree).not.toContain('a.json')
 
-    // Store A is untouched.
+    
     const aTree = await git(['ls-tree', '-r', '--name-only', 'main'], remote)
     expect(aTree).toContain('store/a.json')
   })
@@ -499,8 +491,8 @@ describe('git backend', () => {
       expectedRevision: null,
     })
     const second = makeBackend(workA)
-    // `git log` in a shared work tree used to race the reset performed by a
-    // concurrent read and fail with "Unable to create .git/index.lock".
+    
+    
     const [history, readA, readB, historyAgain] = await Promise.all([
       writer.history({ limit: 3 }),
       writer.read(),

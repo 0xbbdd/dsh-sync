@@ -1,10 +1,4 @@
-/**
- * The store layout and its compare-and-set write path.
- *
- * The failure these tests guard against is a lost write: two devices pushing
- * different sections at the same time must either merge or conflict, never
- * silently drop one side.
- */
+
 import { describe, expect, it } from 'vitest'
 import { createRepository, parseContents, sectionPath } from '../../src/engine/repository.js'
 import type { AnyRemoteSection, RemoteSection, SectionId } from '../../src/types.js'
@@ -115,8 +109,8 @@ describe('repository write/read', () => {
       trailers: { operation: 'sync', deviceId: 'dev_1', deviceName: 'laptop', profile: 'desktop', result: 'ok', itemCount: '1' },
     })
 
-    // The backend rejects the next write as a conflict, exactly as a real
-    // object-store CAS or a moved git HEAD would.
+    
+    
     backend.failNextWriteWithConflict()
     let rebuildCalls = 0
     const result = await repo.write({
@@ -143,7 +137,7 @@ describe('repository write/read', () => {
     expect(result.changed).toBe(true)
     const contents = await repo.read()
     const plugins = contents.profiles.get('desktop')?.get('plugins')
-    // The concurrent device's plugin document was re-applied, not dropped.
+    
     expect(Object.keys(plugins?.items ?? {})).toEqual(['pkg-a'])
     expect(contents.profiles.get('desktop')?.get('providers')).toBeDefined()
   })

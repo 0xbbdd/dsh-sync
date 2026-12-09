@@ -1,11 +1,4 @@
-/**
- * Logs tab: the plugin's recent log entries with a level filter.
- *
- * The Host redacts secret values before an entry is recorded, so the tab shows
- * messages and `details` verbatim. The level filter is a threshold
- * ("warning" also shows errors) because that is how an operator reads a log.
- * @module ui/LogsTab
- */
+
 
 import { useState } from 'react'
 import type { ReactElement } from 'react'
@@ -14,10 +7,10 @@ import type { Translate } from '../i18n'
 import { formatCount, formatDateTime, levelTone } from '../format'
 import { Badge, Banner, Button, Card, Empty, LinkButton, Loading, Select } from './controls'
 
-/** Levels the filter offers, from most to least verbose. */
+
 type LevelFilter = 'all' | 'debug' | 'info' | 'warn' | 'error'
 
-/** Rank of each level; a filter shows everything at or above its rank. */
+
 const LEVEL_RANK: Record<LogEntry['level'], number> = {
   debug: 0,
   info: 1,
@@ -25,7 +18,7 @@ const LEVEL_RANK: Record<LogEntry['level'], number> = {
   error: 3,
 }
 
-/** Props for {@link LogsTab}. */
+
 export interface LogsTabProps {
   t: Translate
   entries: LogEntry[]
@@ -34,7 +27,7 @@ export interface LogsTabProps {
   onRefresh: () => void
 }
 
-/** Render one log entry. */
+
 function LogRow(props: { t: Translate; entry: LogEntry }): ReactElement {
   const { t, entry } = props
   let details: string | null = null
@@ -70,7 +63,7 @@ function LogRow(props: { t: Translate; entry: LogEntry }): ReactElement {
   )
 }
 
-/** Render the logs tab. */
+
 export function LogsTab(props: LogsTabProps): ReactElement {
   const { t } = props
   const [filter, setFilter] = useState<LevelFilter>('all')

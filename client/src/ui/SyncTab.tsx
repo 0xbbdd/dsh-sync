@@ -1,12 +1,4 @@
-/**
- * Sync tab: preview a plan, decide every conflict, then confirm and run.
- *
- * The tab never runs a mutation itself. "Confirm and run" asks `Page` to open
- * the confirmation dialog, which shows the same plan again (including the
- * destructive steps) and only then calls the Host. Nothing destructive can run
- * from a single click.
- * @module ui/SyncTab
- */
+
 
 import type { ReactElement } from 'react'
 import type { ConflictChoice, ConflictInfo, SyncPlan } from '../../../src/types.js'
@@ -16,10 +8,10 @@ import { summarizePlan } from '../plan'
 import { Banner, Button, Card, Loading, Segmented } from './controls'
 import { PlanPreview } from './PlanPreview'
 
-/** Operation directions this page offers. */
+
 export type SyncDirection = 'push' | 'pull' | 'two-way'
 
-/** Props for {@link SyncTab}. */
+
 export interface SyncTabProps {
   t: Translate
   configured: boolean
@@ -37,7 +29,7 @@ export interface SyncTabProps {
   onGoConfig: () => void
 }
 
-/** Render the sync tab. */
+
 export function SyncTab(props: SyncTabProps): ReactElement {
   const { t } = props
   const summary = props.plan === null ? null : summarizePlan(props.plan, props.choices)

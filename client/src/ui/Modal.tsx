@@ -1,14 +1,4 @@
-/**
- * Confirmation dialog for a plan or a historical rollback.
- *
- * Dependency-free by design: `role="dialog"` + `aria-modal`, labelled by its
- * title, initial focus inside the dialog, focus returned to the trigger on
- * close, Escape and overlay click to dismiss (blocked while an operation runs),
- * and Tab trapped inside. The overlay is fixed-position from wherever the
- * settings section renders, so no portal and no `document.body` write is
- * needed.
- * @module ui/Modal
- */
+
 
 import { useEffect, useRef } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement, ReactNode } from 'react'
@@ -17,17 +7,17 @@ import { Button } from './controls'
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-/** Props for {@link Modal}. */
+
 export interface ModalProps {
   title: string
   description?: string
-  /** Omit for a close-only dialog. */
+  
   confirmLabel?: string
   confirmVariant?: 'primary' | 'danger'
   cancelLabel?: string
   hideCancel?: boolean
   busy?: boolean
-  /** Blocks the confirm button (e.g. conflicts still need a decision). */
+  
   confirmDisabled?: boolean
   closeLabel: string
   runningLabel: string
@@ -36,7 +26,7 @@ export interface ModalProps {
   children?: ReactNode
 }
 
-/** Modal dialog with focus trap and Escape handling. */
+
 export function Modal(props: ModalProps): ReactElement {
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const restoreRef = useRef<HTMLElement | null>(null)

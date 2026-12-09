@@ -1,26 +1,4 @@
-/**
- * The settings page: data loading, polling, the tab shell, and every mutation.
- *
- * Data flow (kept in one place so the tabs stay presentational):
- *  - on mount, POST `/status`, `/inventory`, `/history`, `/logs`,
- *    `/secrets/status`;
- *  - `/status` is polled every 5 s while the section is mounted AND the
- *    document is visible, and once more when it becomes visible again;
- *  - every operation refreshes status, history, and logs afterwards;
- *  - errors from the Host are shown verbatim (`ApiRequestError.message`).
- *
- * Confirmation protocol: every mutation is two-phase. Previewing computes the
- * plan (locally for a sync, `restore/preview` / `sync/preview`, or a
- * `confirmation-required` / `conflict-present` failure whose `details.plan` is
- * the plan the Host refused to run), the user decides every conflict, and only
- * then does the confirmation dialog call the Host with
- * `confirmDestructive: true` and the `resolutions` array.
- *
- * All tab panels stay mounted (only the inactive ones are `hidden`), so an
- * unsaved configuration edit, a previewed plan, or a log filter survives a tab
- * switch instead of being reset by a remount.
- * @module ui/Page
- */
+
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react'
@@ -57,7 +35,6 @@ import {
   setDeviceName,
   setPassphraseEnvVar,
   setScope,
-  toggleProfile,
 } from '../config-form'
 import type { ConfigForm, GitFormFields, S3FormFields, WebdavFormFields } from '../config-form'
 import {
@@ -87,14 +64,14 @@ import { SyncTab } from './SyncTab'
 import type { SyncDirection } from './SyncTab'
 import { Badge, Banner, Button, Empty, KeyValue } from './controls'
 
-/** Poll interval for the status endpoint, in milliseconds. */
+
 const STATUS_POLL_MS = 5_000
 
-/** How many history entries and log entries the page requests. */
+
 const HISTORY_LIMIT = 20
 const LOG_LIMIT = 200
 
-/** The tabs, in order. */
+
 type TabId = 'overview' | 'sync' | 'config' | 'plugins' | 'mcp' | 'secrets' | 'history' | 'logs'
 
 const TABS: ReadonlyArray<{ id: TabId; labelKey: string }> = [
@@ -108,20 +85,20 @@ const TABS: ReadonlyArray<{ id: TabId; labelKey: string }> = [
   { id: 'logs', labelKey: 'tabLogs' },
 ]
 
-/** A transient page-level result line. */
+
 interface Notice {
   tone: Tone
   text: string
 }
 
-/** The plan currently shown by the Sync tab. */
+
 interface PlanState {
   direction: SyncDirection
   plan: SyncPlan
   revision: string | null
 }
 
-/** What the open confirmation dialog will execute. */
+
 interface ConfirmState {
   kind: 'plan' | 'rollback'
   direction: SyncDirection | null
@@ -130,14 +107,14 @@ interface ConfirmState {
   entry: HistoryEntry | null
 }
 
-/** Props for {@link Page}. */
+
 export interface PageProps {
   t: Translate
 }
 
-/** Render the whole settings page. */
+
 export function Page({ t }: PageProps): ReactElement {
-  // --- Host data ---------------------------------------------------------
+  
   const [status, setStatus] = useState<StatusView | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
   const [statusLoading, setStatusLoading] = useState(true)
@@ -160,11 +137,11 @@ export function Page({ t }: PageProps): ReactElement {
   const [secretsError, setSecretsError] = useState<string | null>(null)
   const [passphraseBusy, setPassphraseBusy] = useState(false)
 
-  // --- Page state --------------------------------------------------------
+  
   const [tab, setTab] = useState<TabId>('overview')
   const [notice, setNotice] = useState<Notice | null>(null)
 
-  // --- Configuration form ------------------------------------------------
+  
   const [form, setForm] = useState<ConfigForm | null>(null)
   const [configDirty, setConfigDirty] = useState(false)
   const configDirtyRef = useRef(false)
@@ -174,7 +151,7 @@ export function Page({ t }: PageProps): ReactElement {
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null)
   const [testError, setTestError] = useState<string | null>(null)
 
-  // --- Sync plan and confirmation ---------------------------------------
+  
   const [direction, setDirection] = useState<SyncDirection>('two-way')
   const [planState, setPlanState] = useState<PlanState | null>(null)
   const [previewing, setPreviewing] = useState(false)
@@ -184,7 +161,7 @@ export function Page({ t }: PageProps): ReactElement {
   const [confirmBusy, setConfirmBusy] = useState(false)
   const [confirmError, setConfirmError] = useState<string | null>(null)
 
-  // --- Plugins tab -------------------------------------------------------
+  
   const [pluginQuery, setPluginQuery] = useState('')
   const [spec, setSpec] = useState('')
   const [inspecting, setInspecting] = useState(false)
@@ -196,7 +173,7 @@ export function Page({ t }: PageProps): ReactElement {
     setConfigDirty(dirty)
   }
 
-  /** Adopt the Host's configuration into the form unless the user is editing. */
+  
   const applyView = useCallback((view: SyncConfigView) => {
     if (!configDirtyRef.current) setForm(createConfigForm(view))
   }, [])
@@ -279,12 +256,12 @@ export function Page({ t }: PageProps): ReactElement {
     }
   }, [])
 
-  /** Refresh everything an operation can change. */
+  
   const refreshAfterOperation = useCallback(async (): Promise<void> => {
     await Promise.all([refreshStatus(), refreshHistory(), refreshLogs()])
   }, [refreshStatus, refreshHistory, refreshLogs])
 
-  // Initial load.
+  
   useEffect(() => {
     void refreshStatus(true)
     void refreshInventory()
@@ -293,7 +270,7 @@ export function Page({ t }: PageProps): ReactElement {
     void refreshSecrets()
   }, [refreshStatus, refreshInventory, refreshHistory, refreshLogs, refreshSecrets])
 
-  // Poll the status while mounted and the document is visible.
+  
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return
@@ -309,7 +286,7 @@ export function Page({ t }: PageProps): ReactElement {
     }
   }, [refreshStatus])
 
-  // --- Form editing ------------------------------------------------------
+  
   function editForm(update: (current: ConfigForm) => ConfigForm): void {
     setForm(current => (current === null ? current : update(current)))
     markDirty(true)
@@ -331,11 +308,6 @@ export function Page({ t }: PageProps): ReactElement {
     editForm(current => patchAutoSync(current, patch))
   }
 
-  function handleProfile(profile: string): void {
-    const activeProfile = status === null ? '' : status.config.activeProfile
-    editForm(current => toggleProfile(current, profile, activeProfile))
-  }
-
   function handleScope(key: keyof SectionScopes, value: boolean): void {
     editForm(current => setScope(current, key, value))
   }
@@ -352,7 +324,7 @@ export function Page({ t }: PageProps): ReactElement {
     editForm(current => setPassphraseEnvVar(current, value))
   }
 
-  // --- Configuration actions --------------------------------------------
+  
   async function saveConfig(): Promise<void> {
     if (form === null || status === null) return
     setSavingConfig(true)
@@ -417,7 +389,7 @@ export function Page({ t }: PageProps): ReactElement {
     }
   }
 
-  // --- Preview and operations -------------------------------------------
+  
   function adoptPlan(nextDirection: SyncDirection, plan: SyncPlan, revision: string | null): void {
     setPlanState({ direction: nextDirection, plan, revision })
     setChoices(initialConflictChoices())
@@ -450,7 +422,7 @@ export function Page({ t }: PageProps): ReactElement {
 
   function handleDirectionChange(nextDirection: SyncDirection): void {
     setDirection(nextDirection)
-    // A plan for another direction is stale; force a fresh preview.
+    
     setPlanState(null)
     setPlanError(null)
     setChoices({})
@@ -463,8 +435,8 @@ export function Page({ t }: PageProps): ReactElement {
   function openRunConfirm(): void {
     if (planState === null) return
     const summary = summarizePlan(planState.plan, choices)
-    // Defensive: the Sync tab already disables the button, but a keyboard user
-    // must never reach a dialog that cannot run.
+    
+    
     if (summary.unresolved > 0) return
     if (planState.direction === 'push' && summary.conflicts > 0) return
     setConfirmError(null)
@@ -562,9 +534,9 @@ export function Page({ t }: PageProps): ReactElement {
     } catch (error) {
       const fromError = planFromError(error)
       if (fromError !== null) {
-        // The plan changed underneath the dialog (another device wrote, or the
-        // preview missed a conflict): keep the dialog open with the fresh plan
-        // so the user decides on what is actually about to happen.
+        
+        
+        
         setConfirm(previous => (previous === null ? previous : { ...previous, plan: fromError }))
         if (fromError.conflicts.length > 0) setChoices(initialConflictChoices())
         setConfirmError(errorText(error))
@@ -576,7 +548,7 @@ export function Page({ t }: PageProps): ReactElement {
     }
   }
 
-  // --- Plugins action ----------------------------------------------------
+  
   async function inspectSpec(): Promise<void> {
     const trimmed = spec.trim()
     if (trimmed === '') {
@@ -595,7 +567,7 @@ export function Page({ t }: PageProps): ReactElement {
     }
   }
 
-  // --- Tab keyboard navigation ------------------------------------------
+  
   function onTabKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
     const index = TABS.findIndex(item => item.id === tab)
     let nextIndex = index
@@ -611,7 +583,7 @@ export function Page({ t }: PageProps): ReactElement {
     document.getElementById(`dcs-tab-${next.id}`)?.focus()
   }
 
-  // --- Render ------------------------------------------------------------
+  
   const configured = status !== null && status.state !== 'not-configured'
   const destination = status === null ? '' : formatBackendDestination(status.config)
   const activeProfile = status === null ? t('notAvailable') : status.config.activeProfile
@@ -767,7 +739,6 @@ export function Page({ t }: PageProps): ReactElement {
           onGit={handleGit}
           onWebdav={handleWebdav}
           onS3={handleS3}
-          onProfile={handleProfile}
           onScope={handleScope}
           onAuto={handleAuto}
           onDeviceName={handleDeviceName}

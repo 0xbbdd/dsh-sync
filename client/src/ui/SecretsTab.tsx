@@ -1,13 +1,4 @@
-/**
- * Secrets tab: presence only, never a value.
- *
- * The page deliberately cannot show, log, or submit a secret value. It shows
- * whether the remote store holds an encrypted envelope, when it was created,
- * how many references it holds, the names of the local references and records,
- * and a passphrase verification box that sends the passphrase once and clears
- * it immediately.
- * @module ui/SecretsTab
- */
+
 
 import { useState } from 'react'
 import type { ReactElement } from 'react'
@@ -28,28 +19,28 @@ import {
   TextInput,
 } from './controls'
 
-/** Verification outcome shown below the passphrase box. */
+
 type UnlockFeedback = { tone: 'success' | 'warn' | 'error'; text: string }
 
-/** Props for {@link SecretsTab}. */
+
 export interface SecretsTabProps {
   t: Translate
   status: SecretsStatusResponse | null
   loading: boolean
   error: string | null
   onRefresh: () => void
-  /** The configured passphrase environment-variable name (a name, never a value). */
+  
   envVarName: string
   onUnlock: (passphrase: string) => Promise<{ ok: boolean; refCount: number; createdAt: string }>
-  /** Store the passphrase in the local `0600` file. */
+  
   onSavePassphrase: (passphrase: string) => Promise<void>
-  /** Remove the local passphrase file. */
+  
   onClearPassphrase: () => Promise<void>
-  /** True while a passphrase write/clear is in flight. */
+  
   passphraseBusy: boolean
 }
 
-/** Human label for where the available passphrase came from. */
+
 function sourceLabel(
   t: Translate,
   source: SecretsStatusResponse['passphraseSource'] | undefined,
@@ -60,7 +51,7 @@ function sourceLabel(
   return t('notAvailable')
 }
 
-/** Render the secrets tab. */
+
 export function SecretsTab(props: SecretsTabProps): ReactElement {
   const { t, status } = props
   const [passphrase, setPassphrase] = useState('')
@@ -107,7 +98,7 @@ export function SecretsTab(props: SecretsTabProps): ReactElement {
     } catch (error) {
       setFeedback({ tone: 'error', text: t('secretsUnlockFailed', { message: errorText(error) }) })
     } finally {
-      // Never keep the passphrase in component state after the attempt.
+      
       setPassphrase('')
       setVerifying(false)
     }

@@ -1,10 +1,4 @@
-/**
- * Collector tests: plugin inventory.
- *
- * The inventory must classify npm / git / link / tarball / official sources,
- * read a version without ever touching plugin code, and fall back from the Host
- * plugin manager to the profile manifest.
- */
+
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { createFakeDsh, createRecordingLogger, type FakeDsh } from '../integration/fake-dsh.js'
@@ -27,14 +21,14 @@ function track(home: FakeDsh): FakeDsh {
   return home
 }
 
-/** Find a record by package name; fails the test when missing. */
+
 function pluginNamed(plugins: readonly PluginRecord[], name: string): PluginRecord {
   const record = plugins.find(candidate => candidate.name === name)
   expect(record, `expected a plugin record for ${name}`).toBeDefined()
   return record as PluginRecord
 }
 
-/** Build the entry shape the collector consumes. */
+
 function entry(id: string, name: string | undefined, disabled?: boolean): ConfigEntryRecord {
   const record: ConfigEntryRecord = { id, config: {}, redacted: [] }
   if (name !== undefined) record.name = name
@@ -122,7 +116,7 @@ describe('collectPlugins (profile manifest fallback)', () => {
     expect(builtIn.syncable).toBe(false)
     expect(builtIn.restorable).toBe(false)
 
-    // Sorted by id and free of duplicates.
+    
     const ids = result.plugins.map(plugin => plugin.id)
     expect([...ids].sort()).toEqual(ids)
     expect(new Set(ids).size).toBe(ids.length)
@@ -227,8 +221,8 @@ describe('collectPlugins (Host plugin manager)', () => {
 
     expect(result.source).toBe('plugin-manager')
     const context = pluginNamed(result.plugins, 'dsh-context')
-    // Bundle-level enablement comes from the bundle; the row keeps the plugin
-    // entry's own state, which is what a per-row toggle changes.
+    
+    
     expect(context.enabled).toBe(true)
     expect(context.displayName).toBe('Context')
     expect(context.installSpec).toBe('dsh-context@0.81.2')
@@ -288,13 +282,13 @@ describe('collectPlugins (Host plugin manager)', () => {
 
     expect(result.source).toBe('profile-manifest')
     expect(result.plugins.map(plugin => plugin.name)).toEqual(['dsh-context'])
-    // A failing service produces a warning, not an exception.
+    
     expect(result.warnings.length).toBeGreaterThan(0)
   })
 })
 
 describe('collectPluginConfigs', () => {
-  /** Build the minimal PluginRecord shape the config collector needs. */
+  
   function plugin(id: string, name: string, options: { builtIn?: boolean; entryId?: string } = {}): PluginRecord {
     return {
       id,
@@ -312,7 +306,7 @@ describe('collectPluginConfigs', () => {
     }
   }
 
-  /** Build a record the way the entry reader projects one. */
+  
   function entry(id: string, name: string, config: Record<string, unknown>): ConfigEntryRecord {
     const raw: RawEntry = { id, name, config, source: 'config-editor' }
     return toConfigEntryRecord(raw)
@@ -360,5 +354,22 @@ describe('collectPluginConfigs', () => {
       ],
     )
     expect(records).toEqual([])
+  })
+})
+
+describe('credential-bearing install sources', () => {
+  it('does not synchronize a token used as the HTTPS username', async () => {
+    const home = track(await createFakeDsh({}))
+    const spec = 'https://ghp_secretvalue123@github.com/owner/repo'
+    const result = await collectPlugins({
+      profile: 'desktop',
+      profileDir: home.profileDir,
+      dependencies: { 'dsh-secret-source': spec },
+      platform: 'linux',
+    })
+    const record = pluginNamed(result.plugins, 'dsh-secret-source')
+    expect(record.installSpec).toBeNull()
+    expect(record.syncable).toBe(false)
+    expect(record.source ?? '').not.toContain('ghp_secretvalue123')
   })
 })

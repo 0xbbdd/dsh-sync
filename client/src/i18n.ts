@@ -1,29 +1,19 @@
-/**
- * All copy shown by the settings section, in both languages the Host serves.
- *
- * The two dictionaries are registered into the Host locale service under
- * {@link NS}, so a locale switch re-renders the nav label and every visible
- * string without a reload. Keys are flat and `zh` is the source of truth for
- * the key set; `locale/zh.json` and `locale/en.json` mirror these objects
- * exactly (a test asserts it). Product copy is Chinese-first with an English
- * translation, matching the rest of the Harness settings UI.
- * @module i18n
- */
 
-/** Locale namespace owned by this plugin (equals the package name). */
+
+
 export const NS = '@alfredhuang211/dsh-configandplugin-sync'
 
-/** Translator signature: key plus optional `{placeholder}` values. */
+
 export type Translate = (key: string, vars?: Record<string, string | number>) => string
 
-/** Placeholder values accepted by {@link Translate}. */
+
 export type Vars = Record<string, string | number>
 
-/** Chinese dictionary (source of truth for the key set). */
+
 export const zh: Record<string, string> = {
   nav: '配置与插件同步',
 
-  // Shared vocabulary.
+  
   intro: '在多台设备之间同步 DSH 配置、模型 Provider、插件清单与配置、密钥和 MCP 服务；插件代码本身不会上传。支持 Git、WebDAV 与 S3 兼容存储。',
   loading: '加载中…',
   retry: '重试',
@@ -42,7 +32,7 @@ export const zh: Record<string, string> = {
   dirty: '有未保存的修改',
   sectionCrash: '设置页面渲染失败，请重新打开设置；详细信息见浏览器控制台。',
 
-  // Header.
+  
   headerBackend: '后端',
   headerDestination: '目标',
   headerState: '状态',
@@ -50,7 +40,7 @@ export const zh: Record<string, string> = {
   headerDevice: '设备',
   headerNotConfigured: '尚未配置后端',
 
-  // Sync state pills.
+  
   stateNotConfigured: '未配置',
   stateSynced: '已同步',
   stateAhead: '待上传',
@@ -61,7 +51,7 @@ export const zh: Record<string, string> = {
   stateSyncing: '同步中',
   stateUnknown: '未知',
 
-  // Tabs.
+  
   tabOverview: '概览',
   tabSync: '同步',
   tabConfig: '配置',
@@ -71,7 +61,7 @@ export const zh: Record<string, string> = {
   tabHistory: '历史',
   tabLogs: '日志',
 
-  // Overview.
+  
   overviewTitle: '同步状态',
   overviewDesc: '本机与远端存储之间的差异概览。',
   overviewLocalItems: '本机条目',
@@ -100,7 +90,7 @@ export const zh: Record<string, string> = {
   overviewGoConfig: '前往配置',
   overviewGoSync: '前往同步',
 
-  // Section names and cards.
+  
   sectionDshConfig: 'DSH 配置',
   sectionProviders: '模型 Provider',
   sectionPlugins: '插件清单',
@@ -117,7 +107,7 @@ export const zh: Record<string, string> = {
   sectionBlocked: '受阻',
   sectionCardAria: '{name} 分节状态',
 
-  // Sync tab.
+  
   syncTitle: '同步与备份',
   syncDesc: '先预览计划，再确认执行；不会在未经确认的情况下删除或覆盖任何内容。',
   syncDirection: '操作方向',
@@ -146,7 +136,7 @@ export const zh: Record<string, string> = {
   syncConflictAllChosen: '所有冲突已选择，可以执行。',
   syncConflictMissing: '还有 {count} 个冲突未选择。',
 
-  // Plan rendering.
+  
   planEmpty: '没有需要执行的步骤。',
   planActionsTitle: '步骤（{count}）',
   planDestructiveTitle: '会删除或覆盖内容（{count}）',
@@ -163,13 +153,14 @@ export const zh: Record<string, string> = {
   planDiffFields: '字段：{fields}',
   planDiffDestructive: '会删除内容',
 
-  // Plan action kinds.
+  
   planKindInstallPlugin: '安装插件',
   planKindUpgradePlugin: '升级插件',
   planKindDowngradePlugin: '降级插件',
   planKindEnablePlugin: '启用插件',
   planKindDisablePlugin: '停用插件',
   planKindRemovePlugin: '移除插件',
+  planKindRemoveLocalItem: '移除本地条目',
   planKindWritePluginConfig: '写入插件配置',
   planKindWriteProvider: '写入 Provider',
   planKindWriteDshConfig: '写入 DSH 配置',
@@ -183,7 +174,7 @@ export const zh: Record<string, string> = {
   planKindPushSecret: '上传密钥',
   planKindRemoveRemoteItem: '从远端移除',
 
-  // Diff kinds.
+  
   diffIdentical: '相同',
   diffLocalOnly: '仅本机',
   diffRemoteOnly: '仅远端',
@@ -192,7 +183,7 @@ export const zh: Record<string, string> = {
   diffDeletedLocal: '本机已删除',
   diffUnsupported: '不支持',
 
-  // Conflicts.
+  
   conflictSection: '分节',
   conflictReason: '原因',
   conflictFields: '不同字段',
@@ -211,7 +202,7 @@ export const zh: Record<string, string> = {
   conflictReasonBothAdded: '两边都新增了这一项',
   conflictReasonGeneric: '两边状态不一致',
 
-  // Confirmation dialog.
+  
   confirmSyncTitle: '确认执行计划',
   confirmSyncDesc: '确认后将执行下列步骤；破坏性步骤会删除或覆盖内容。',
   confirmRollbackTitle: '确认恢复到修订 {revision}',
@@ -219,7 +210,7 @@ export const zh: Record<string, string> = {
   confirmRun: '确认执行',
   confirmRunning: '执行中…',
 
-  // Config tab: backend.
+  
   configTitle: '存储与范围',
   configDesc: '选择同步后端并设置同步范围；密钥值只从环境变量或本机私有配置读取，不会写入同步数据。',
   configBackend: '同步后端',
@@ -269,13 +260,13 @@ export const zh: Record<string, string> = {
   configS3ForcePathStyle: '强制路径式寻址',
   configS3ForcePathStyleHint: '多数自建网关（MinIO 等）需要开启。',
 
-  // Config tab: device, profiles, scopes, secrets.
+  
   configDeviceTitle: '设备与配置档',
   configDeviceName: '设备名称',
   configDeviceNameHint: '显示在同步状态与历史记录中。',
   configDataDir: '数据目录',
   configProfiles: '同步的配置档',
-  configProfilesHint: '当前运行的配置档始终包含在内。',
+  configProfilesHint: '只有当前运行的配置档会被同步。',
   configActiveProfile: '当前配置档',
   configNoProfiles: '没有可用的配置档。',
   configScopesTitle: '同步范围',
@@ -315,7 +306,7 @@ export const zh: Record<string, string> = {
   configUnsaved: '有未保存的修改',
   configLoadHint: '正在读取当前配置…',
 
-  // Config tab: auto sync.
+  
   configAutoTitle: '自动同步',
   configAutoDesc: '按设定的条件在后台检查并同步；遇到冲突或破坏性计划会自动暂停。',
   autoEnabled: '启用自动同步',
@@ -344,7 +335,7 @@ export const zh: Record<string, string> = {
   autoBehaviorHint: '自动运行遇到冲突或破坏性计划会暂停，等待你手动处理。',
   autoOffHint: '自动同步当前关闭。',
 
-  // Plugins tab.
+  
   pluginsTitle: '插件清单',
   pluginsDesc: '仅同步插件的名称、版本、来源、安装规格与启用状态；插件代码与本机目录不会上传，也不会在远端重建。',
   pluginsNoCodeNotice: '插件代码不会同步：恢复设备时按安装规格重新安装，本地路径插件无法恢复。',
@@ -379,7 +370,7 @@ export const zh: Record<string, string> = {
   pluginsSpecFailed: '检查安装规格失败：{message}',
   pluginsSpecEmpty: '请输入安装规格。',
 
-  // Plugin origins.
+  
   originNpm: 'npm',
   originGit: 'Git',
   originLocalPath: '本地路径',
@@ -387,7 +378,7 @@ export const zh: Record<string, string> = {
   originOfficial: '官方',
   originUnknown: '未知',
 
-  // MCP tab.
+  
   mcpTitle: 'MCP 服务',
   mcpDesc: '同步 MCP 服务的连接定义、传输方式与安装方式；Header 与环境的取值属于密钥，只同步名称。',
   mcpCount: '共 {count} 个 MCP 服务',
@@ -419,7 +410,7 @@ export const zh: Record<string, string> = {
   methodDocker: 'Docker',
   methodUnknown: '未知',
 
-  // Secrets tab.
+  
   secretsTitle: '密钥',
   secretsDesc: '这里只显示密钥是否存在，不会显示任何密钥值。密钥始终以加密信封的形式存放在远端。',
   secretsRefresh: '刷新状态',
@@ -449,7 +440,7 @@ export const zh: Record<string, string> = {
   secretsUnlockFailed: '验证失败：{message}',
   secretsNoValueNotice: '此页面不会显示、读取或提交任何密钥值。',
 
-  // History tab.
+  
   historyTitle: '历史',
   historyDesc: '远端存储的修订记录；可以把本机恢复到任意一次历史修订。',
   historyRefresh: '刷新历史',
@@ -472,7 +463,7 @@ export const zh: Record<string, string> = {
   historyNoDevice: '未知设备',
   historyCurrentRevision: '当前',
 
-  // Logs tab.
+  
   logsTitle: '日志',
   logsDesc: '本插件最近的运行日志；日志中的密钥已被隐去。',
   logsRefresh: '刷新日志',
@@ -490,7 +481,7 @@ export const zh: Record<string, string> = {
   logsMessage: '消息',
   logsNoDetails: '无详情',
 
-  // Operation results.
+  
   opBackup: '备份',
   opRestore: '恢复',
   opSync: '同步',
@@ -507,7 +498,7 @@ export const zh: Record<string, string> = {
   opFailed: '{operation}失败：{message}',
 }
 
-/** English dictionary; every {@link zh} key must appear here (a test asserts it). */
+
 export const en: Record<string, string> = {
   nav: 'Config & Plugin Sync',
 
@@ -649,6 +640,7 @@ export const en: Record<string, string> = {
   planKindEnablePlugin: 'Enable plugin',
   planKindDisablePlugin: 'Disable plugin',
   planKindRemovePlugin: 'Remove plugin',
+  planKindRemoveLocalItem: 'Remove local item',
   planKindWritePluginConfig: 'Write plugin config',
   planKindWriteProvider: 'Write provider',
   planKindWriteDshConfig: 'Write DSH config',
@@ -749,7 +741,7 @@ export const en: Record<string, string> = {
   configDeviceNameHint: 'Shown in sync status and history.',
   configDataDir: 'Data directory',
   configProfiles: 'Profiles to sync',
-  configProfilesHint: 'The profile this process runs in is always included.',
+  configProfilesHint: 'Only the profile this process runs in is synchronized.',
   configActiveProfile: 'Active profile',
   configNoProfiles: 'No profiles are available.',
   configScopesTitle: 'Sync scope',
@@ -976,7 +968,7 @@ export const en: Record<string, string> = {
   opFailed: '{operation} failed: {message}',
 }
 
-/** Replace `{name}` placeholders in one dictionary string. */
+
 export function interpolate(template: string, vars?: Vars): string {
   if (vars === undefined) return template
   let text = template
@@ -986,7 +978,7 @@ export function interpolate(template: string, vars?: Vars): string {
   return text
 }
 
-/** Browser language, or `en` where `navigator` is absent. */
+
 function navigatorLanguage(): string {
   try {
     return typeof navigator === 'undefined' ? 'en' : navigator.language.toLowerCase()
@@ -995,15 +987,7 @@ function navigatorLanguage(): string {
   }
 }
 
-/**
- * Adapt the Host-bound translator.
- *
- * The Host already interpolates `{name}` placeholders; running the result
- * through {@link interpolate} again is a no-op when it did, and keeps the page
- * correct on a Host whose translator hands back the template untouched. A
- * throwing or empty translator falls back to the bundled dictionaries, so one
- * missing string never blanks the page.
- */
+
 export function createTranslate(bound: (key: string, vars?: Vars) => string): Translate {
   return (key, vars) => {
     let text: string
@@ -1017,11 +1001,7 @@ export function createTranslate(bound: (key: string, vars?: Vars) => string): Tr
   }
 }
 
-/**
- * Standalone translator used when the Host locale service cannot bind (a host
- * whose locale contract moved). The page still reads instead of rendering bare
- * keys: the browser language picks the dictionary.
- */
+
 export function fallbackTranslate(): Translate {
   const dict = navigatorLanguage().startsWith('zh') ? zh : en
   return (key, vars) => interpolate(dict[key] ?? key, vars)

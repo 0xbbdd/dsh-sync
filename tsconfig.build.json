@@ -5,6 +5,7 @@
     "declaration": true,
     "declarationMap": false,
     "sourceMap": false,
+    "removeComments": true,
     "outDir": "lib",
     "rootDir": "src"
   },

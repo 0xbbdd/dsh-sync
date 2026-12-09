@@ -1,16 +1,8 @@
-/**
- * Lossless-JSON helpers.
- *
- * A synchronized document may only contain {@link JsonValue}: the tool registry
- * rejects anything else, `JSON.stringify` would silently drop `undefined`, and
- * the Web UI cannot render a non-JSON value. These helpers enforce that at the
- * boundary instead of discovering it later.
- * @module core/json
- */
+
 
 import type { JsonObject, JsonValue } from '../types.js'
 
-/** Whether a value is lossless JSON (no `undefined`, `Date`, `Map`, `NaN`, ...). */
+
 export function isJsonValue(value: unknown, depth = 0): value is JsonValue {
   if (depth > 64) return false
   if (value === null) return true
@@ -27,12 +19,12 @@ export function isJsonValue(value: unknown, depth = 0): value is JsonValue {
   return true
 }
 
-/** Copy a value through JSON so it is detached and lossless. */
+
 export function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
-/** Drop every key whose value is not lossless JSON, recursively. */
+
 export function sanitizeJson(value: unknown): JsonValue {
   if (value === null) return null
   const type = typeof value
@@ -50,7 +42,7 @@ export function sanitizeJson(value: unknown): JsonValue {
   return out
 }
 
-/** Order object keys recursively so a digest does not depend on insertion order. */
+
 export function stableJson(value: JsonValue): JsonValue {
   if (Array.isArray(value)) return value.map(item => stableJson(item))
   if (value === null || typeof value !== 'object') return value
@@ -61,17 +53,17 @@ export function stableJson(value: JsonValue): JsonValue {
   return out
 }
 
-/** Compact stable serialization, used for digests and baseline fingerprints. */
+
 export function stableStringify(value: JsonValue): string {
   return JSON.stringify(stableJson(value))
 }
 
-/** Deep structural equality over lossless JSON. */
+
 export function jsonEqual(left: unknown, right: unknown): boolean {
   return stableStringify(sanitizeJson(left)) === stableStringify(sanitizeJson(right))
 }
 
-/** Parse a JSON document, returning null instead of throwing. */
+
 export function parseJson<T>(text: string): T | null {
   try {
     return JSON.parse(text) as T
@@ -80,7 +72,7 @@ export function parseJson<T>(text: string): T | null {
   }
 }
 
-/** Narrow an unknown to a JSON object. */
+
 export function asJsonObject(value: unknown): JsonObject | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
   const prototype = Object.getPrototypeOf(value)
@@ -88,14 +80,14 @@ export function asJsonObject(value: unknown): JsonObject | null {
   return sanitizeJson(value) as JsonObject
 }
 
-/** Read a string field from an unknown record. */
+
 export function stringField(value: unknown, key: string): string | undefined {
   if (value === null || typeof value !== 'object') return undefined
   const raw = (value as Record<string, unknown>)[key]
   return typeof raw === 'string' ? raw : undefined
 }
 
-/** Read a boolean field from an unknown record. */
+
 export function booleanField(value: unknown, key: string): boolean | undefined {
   if (value === null || typeof value !== 'object') return undefined
   const raw = (value as Record<string, unknown>)[key]

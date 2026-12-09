@@ -1,11 +1,4 @@
-/**
- * Secret envelope encryption.
- *
- * The store may be a public repository, so these tests treat "a key leaked into
- * the document" as the failure that matters: the envelope must never contain a
- * plaintext value, and a wrong passphrase must be a typed, non-destructive
- * error rather than a corrupted state.
- */
+
 import { describe, expect, it } from 'vitest'
 import { decryptSecrets, describeEnvelope, encryptSecrets } from '../../src/engine/crypto.js'
 import { SyncError } from '../../src/core/errors.js'
@@ -44,8 +37,8 @@ describe('encryptSecrets / decryptSecrets', () => {
     expect(serialized).not.toContain('sk-test')
     expect(serialized).not.toContain('tf-secret-value')
     expect(serialized).not.toContain('grant-token')
-    // The base64 ciphertext may contain any substring by chance only with
-    // negligible probability; check the decoded bytes as well.
+    
+    
     const decoded = Buffer.from(envelope.data, 'base64').toString('latin1')
     expect(decoded).not.toContain('sk-test')
   })
@@ -56,7 +49,7 @@ describe('encryptSecrets / decryptSecrets', () => {
     expect(first.kdf.salt).not.toBe(second.kdf.salt)
     expect(first.cipher.iv).not.toBe(second.cipher.iv)
     expect(first.data).not.toBe(second.data)
-    // Both still decrypt to the same payload.
+    
     expect(await decryptSecrets(second, { passphrase: 'p' })).toEqual(payload)
   })
 
@@ -91,6 +84,16 @@ describe('encryptSecrets / decryptSecrets', () => {
   it('rejects a structurally invalid envelope', async () => {
     await expect(
       decryptSecrets({ v: 1, kdf: { name: 'scrypt', salt: 'x' } } as never, { passphrase: 'p' }),
+    ).rejects.toMatchObject({ code: 'invalid-config' })
+  })
+
+  it('rejects out-of-range KDF parameters before allocating memory', async () => {
+    const envelope = await encryptSecrets(payload, { passphrase: 'p', deviceId: 'dev_1' })
+    await expect(
+      decryptSecrets({ ...envelope, kdf: { ...envelope.kdf, N: 2 ** 30 } }, { passphrase: 'p' }),
+    ).rejects.toMatchObject({ code: 'invalid-config' })
+    await expect(
+      decryptSecrets({ ...envelope, cipher: { ...envelope.cipher, iv: 'AAAA' } }, { passphrase: 'p' }),
     ).rejects.toMatchObject({ code: 'invalid-config' })
   })
 })

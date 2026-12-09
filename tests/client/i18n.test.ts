@@ -1,9 +1,5 @@
-/// <reference types="node" />
-/**
- * Tests for the copy layer: dictionary completeness, zh/en parity, placeholder
- * parity, the translator adapters, the locale JSON mirrors, and the guarantee
- * that every key the page asks for actually exists.
- */
+
+
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -35,7 +31,7 @@ import type { BackendKind, DiffKind, LogEntry, PlanActionKind, PluginOrigin, Sec
 
 const CLIENT_SRC = fileURLToPath(new URL('../../client/src/', import.meta.url))
 
-/** Every `{placeholder}` name in a template, sorted. */
+
 function placeholders(text: string): string[] {
   return [...text.matchAll(/\{([A-Za-z0-9_]+)\}/g)]
     .map(match => match[1] ?? '')
@@ -43,7 +39,7 @@ function placeholders(text: string): string[] {
     .sort()
 }
 
-/** All TypeScript sources under `client/src`, as absolute paths. */
+
 function sourceFiles(): string[] {
   return readdirSync(CLIENT_SRC, { recursive: true })
     .map(entry => String(entry))
@@ -51,10 +47,7 @@ function sourceFiles(): string[] {
     .map(entry => join(CLIENT_SRC, entry))
 }
 
-/**
- * Keys the page asks for with a literal argument: `t('key')`, `t("key")`, or a
- * `labelKey: 'key'` table entry.
- */
+
 function referencedKeys(): string[] {
   const keys = new Set<string>()
   const patterns = [/\bt\(\s*'([A-Za-z0-9_]+)'/g, /\bt\(\s*"([A-Za-z0-9_]+)"/g, /labelKey:\s*'([A-Za-z0-9_]+)'/g]
@@ -69,13 +62,7 @@ function referencedKeys(): string[] {
   return [...keys].sort()
 }
 
-/**
- * Parse one locale JSON file as a string dictionary.
- *
- * The `meta` block is plugin display metadata read by the Harness (title,
- * description, detail document), not page copy, so it is not part of the
- * dictionary the mirrors test compares. Its own shape is asserted separately.
- */
+
 function readLocale(name: 'zh' | 'en'): Record<string, string> {
   const path = fileURLToPath(new URL(`../../locale/${name}.json`, import.meta.url))
   const parsed = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
@@ -83,7 +70,7 @@ function readLocale(name: 'zh' | 'en'): Record<string, string> {
   return dictionary as Record<string, string>
 }
 
-/** Read the `meta` block of one locale JSON file. */
+
 function readLocaleMeta(name: 'zh' | 'en'): Record<string, unknown> {
   const path = fileURLToPath(new URL(`../../locale/${name}.json`, import.meta.url))
   const parsed = JSON.parse(readFileSync(path, 'utf8')) as { meta?: Record<string, unknown> }
@@ -124,9 +111,9 @@ describe('dictionaries', () => {
       expect((meta.title as string).trim(), `${language}.meta.title`).not.toBe('')
       expect(typeof meta.description, `${language}.meta.description`).toBe('string')
       expect((meta.description as string).trim(), `${language}.meta.description`).not.toBe('')
-      // The detail document is a package-relative path inside a subdirectory:
-      // a `.md` file at the package root is rejected because its images there
-      // would not be published.
+      
+      
+      
       expect(meta.detail, `${language}.meta.detail`).toMatch(/^docs\/[^/]+\.md$/)
     }
   })
@@ -136,7 +123,7 @@ describe('dictionaries', () => {
       const relative = readLocaleMeta(language).detail as string
       const detail = fileURLToPath(new URL(`../../${relative}`, import.meta.url))
       expect(existsSync(detail), relative).toBe(true)
-      // One feature image per bundle, beside its document.
+      
       const markdown = readFileSync(detail, 'utf8').trim()
       const images = [...markdown.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)]
       expect(images.length, `${relative} image count`).toBeLessThanOrEqual(1)

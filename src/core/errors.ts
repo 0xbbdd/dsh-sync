@@ -1,13 +1,6 @@
-/**
- * Typed errors with a stable wire code.
- *
- * The HTTP surface and the agent tools both map {@link SyncError.code} onto
- * their own envelope, so a caller can branch on a code instead of a message
- * that is translated per locale.
- * @module core/errors
- */
 
-/** Every failure this plugin reports deliberately. */
+
+
 export type SyncErrorCode =
   | 'not-configured'
   | 'invalid-config'
@@ -27,7 +20,7 @@ export type SyncErrorCode =
   | 'unsupported'
   | 'internal'
 
-/** An error carrying a stable code plus optional lossless-JSON details. */
+
 export class SyncError extends Error {
   readonly code: SyncErrorCode
   readonly details?: unknown
@@ -40,7 +33,7 @@ export class SyncError extends Error {
   }
 }
 
-/** Read `error.message` from an unknown throwable. */
+
 export function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message
   if (typeof error === 'string') return error
@@ -51,7 +44,7 @@ export function errorMessage(error: unknown): string {
   }
 }
 
-/** Narrow any throwable to a {@link SyncError}, keeping a known code. */
+
 export function toSyncError(error: unknown): SyncError {
   if (error instanceof SyncError) return error
   const message = errorMessage(error)
@@ -60,12 +53,12 @@ export function toSyncError(error: unknown): SyncError {
   if (typeof code === 'string' && isSyncErrorCode(code)) {
     return new SyncError(code, message)
   }
-  // Node's fetch aborts surface as `AbortError`.
+  
   if (coded?.name === 'AbortError') return new SyncError('cancelled', '操作已取消 / operation cancelled')
   return new SyncError('internal', message)
 }
 
-/** Whether a string is one of the declared codes. */
+
 export function isSyncErrorCode(value: string): value is SyncErrorCode {
   return (
     value === 'not-configured' ||

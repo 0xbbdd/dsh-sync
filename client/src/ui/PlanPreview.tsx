@@ -1,13 +1,4 @@
-/**
- * Rendering of a Host `SyncPlan`: what an operation would do, and — for every
- * conflict — the three legal decisions with the consequence of each.
- *
- * The preview is read-first: summary strip, conflicts (the only part that needs
- * a decision), destructive steps, remaining steps, warnings, then differences
- * that need no action. Components stay presentational; every count comes from
- * `summarizePlan`, so the dialog and the tab can never disagree.
- * @module ui/PlanPreview
- */
+
 
 import type { ReactElement } from 'react'
 import type { ConflictChoice, ConflictInfo, ItemDiff, PlanAction, SyncPlan } from '../../../src/types.js'
@@ -17,7 +8,7 @@ import { conflictKey, summarizePlan } from '../plan'
 import type { PlanSummary } from '../plan'
 import { Badge } from './controls'
 
-/** Friendly, localized text for a conflict reason. */
+
 export function conflictReasonText(t: Translate, conflict: ConflictInfo): string {
   switch (conflict.reason) {
     case 'both-changed':
@@ -35,7 +26,7 @@ export function conflictReasonText(t: Translate, conflict: ConflictInfo): string
   }
 }
 
-/** Consequence line for one choice. */
+
 function effectText(t: Translate, choice: ConflictChoice): string {
   switch (choice) {
     case 'local':
@@ -48,7 +39,7 @@ function effectText(t: Translate, choice: ConflictChoice): string {
   }
 }
 
-/** One plan row: item name, step kind, optional detail. */
+
 function ActionRow(props: { t: Translate; action: PlanAction }): ReactElement {
   const { t, action } = props
   return (
@@ -63,7 +54,7 @@ function ActionRow(props: { t: Translate; action: PlanAction }): ReactElement {
   )
 }
 
-/** One difference found but not actionable in this direction. */
+
 function DiffRow(props: { t: Translate; diff: ItemDiff }): ReactElement {
   const { t, diff } = props
   return (
@@ -81,7 +72,7 @@ function DiffRow(props: { t: Translate; diff: ItemDiff }): ReactElement {
   )
 }
 
-/** One conflict: localized reason, affected fields, and the three choices. */
+
 function ConflictCard(props: {
   t: Translate
   conflict: ConflictInfo
@@ -151,19 +142,19 @@ function ConflictCard(props: {
   )
 }
 
-/** Props for {@link PlanPreview}. */
+
 export interface PlanPreviewProps {
   t: Translate
   plan: SyncPlan
-  /** Current per-conflict choice, keyed by {@link conflictKey}. */
+  
   choices: Record<string, ConflictChoice>
   editable?: boolean
   onChoice?: (conflict: ConflictInfo, choice: ConflictChoice) => void
-  /** Override the computed summary (the confirmation dialog reuses the tab's). */
+  
   summary?: PlanSummary
 }
 
-/** Render a plan: summary, conflicts, destructive steps, steps, warnings, diffs. */
+
 export function PlanPreview(props: PlanPreviewProps): ReactElement {
   const { t, plan } = props
   const summary = props.summary ?? summarizePlan(plan, props.choices)

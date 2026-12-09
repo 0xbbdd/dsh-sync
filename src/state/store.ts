@@ -1,13 +1,4 @@
-/**
- * Local persisted state: this plugin's own configuration and runtime baseline.
- *
- * Both documents live under `$DSH_HOME/dsh-configandplugin-sync/` with private
- * permissions. The configuration holds storage credentials (a WebDAV password,
- * an S3 secret key) because they have to be usable offline, so it is written
- * `0600` and never synchronized; the baseline holds only what the device last
- * agreed with the store, which is what makes a three-way merge possible.
- * @module state/store
- */
+
 
 import { basename, join } from 'node:path'
 import { hostname } from 'node:os'
@@ -33,27 +24,27 @@ import { parseJson, sanitizeJson } from '../core/json.js'
 import { displayPath } from '../core/paths.js'
 import { ensurePrivateDir, readTextFile, writePrivateFile } from '../core/fs.js'
 
-/** Every path this plugin owns inside the DSH home. */
+
 export interface StorePaths {
-  /** `$DSH_HOME/dsh-configandplugin-sync` */
+  
   dataDir: string
-  /** The plugin's private configuration. */
+  
   configPath: string
-  /** The persisted runtime state and baseline. */
+  
   statePath: string
-  /** The append-only log file. */
+  
   logPath: string
-  /** Git work trees and scratch files. */
+  
   workDir: string
-  /** Temporary downloads and rollback snapshots. */
+  
   tempDir: string
 }
 
-/** Resolve every path this plugin owns. */
+
 export function resolveStorePaths(dshHome: string): StorePaths {
-  // `APP_DIR_NAME`, not `PACKAGE_NAME`: this is a directory on disk. Using the
-  // scoped package name here would put a literal `@scope/` segment under
-  // $DSH_HOME and leave the existing passphrase file and config behind.
+  
+  
+  
   const dataDir = join(dshHome, APP_DIR_NAME)
   return {
     dataDir,
@@ -65,14 +56,14 @@ export function resolveStorePaths(dshHome: string): StorePaths {
   }
 }
 
-/** Create every private directory the plugin owns. */
+
 export async function ensureStoreDirs(paths: StorePaths): Promise<void> {
   await ensurePrivateDir(paths.dataDir)
   await ensurePrivateDir(paths.workDir)
   await ensurePrivateDir(paths.tempDir)
 }
 
-/** Default automatic-sync policy: off, and conservative when switched on. */
+
 export function defaultAutoSync(): AutoSyncConfig {
   return {
     enabled: false,
@@ -85,12 +76,12 @@ export function defaultAutoSync(): AutoSyncConfig {
   }
 }
 
-/** Suggestions for the section switches, before a user edits them. */
+
 export function defaultSectionScopes(): SectionScopes {
   return defaultScopes()
 }
 
-/** Built-in default configuration, valid before the user configures anything. */
+
 export function defaultConfig(activeProfile: string, availableProfiles: readonly string[]): SyncConfig {
   return {
     backendKind: 'git',
@@ -120,7 +111,7 @@ export function defaultConfig(activeProfile: string, availableProfiles: readonly
       sessionToken: '',
       forcePathStyle: true,
     },
-    profiles: uniqueProfiles([activeProfile, ...availableProfiles]),
+    profiles: uniqueProfiles([activeProfile]),
     scopes: defaultSectionScopes(),
     passphraseEnvVar: DEFAULT_PASSPHRASE_ENV,
     excluded: { 'dsh-config': [], providers: [], plugins: [], 'plugin-configs': [], secrets: [], mcp: [] },
@@ -129,13 +120,13 @@ export function defaultConfig(activeProfile: string, availableProfiles: readonly
   }
 }
 
-/** The host name as a human device name, trimmed to a sane length. */
+
 export function defaultDeviceName(): string {
   const name = hostname().trim()
   return name === '' ? 'DSH device' : name.slice(0, 64)
 }
 
-/** Stable device identity, generated once per DSH home. */
+
 export function createDeviceInfo(options: {
   existing: DeviceInfo | null
   name: string
@@ -146,7 +137,7 @@ export function createDeviceInfo(options: {
   const existingId = (existing?.id ?? '').trim()
   return {
     id: existingId !== '' ? existingId : `dev_${randomId().replace(/-/g, '').slice(0, 20)}`,
-    name: options.name.trim() === '' ? options.name : options.name,
+    name: options.name.trim() === '' ? defaultDeviceName() : options.name.trim(),
     platform: process.platform,
     arch: process.arch,
     dshVersion: options.dshVersion,
@@ -154,7 +145,7 @@ export function createDeviceInfo(options: {
   }
 }
 
-/** Fresh runtime state for one device. */
+
 export function defaultState(device: DeviceInfo): LocalState {
   return {
     schemaVersion: 1,
@@ -170,13 +161,7 @@ export function defaultState(device: DeviceInfo): LocalState {
   }
 }
 
-/**
- * Normalize arbitrary JSON into a valid configuration.
- *
- * The settings page may send a partial or stale object (a field added by a
- * newer version, a backend block missing from an older client), so every field
- * is defaulted rather than trusted.
- */
+
 export function normalizeConfig(
   input: unknown,
   activeProfile: string,
@@ -229,7 +214,7 @@ export function normalizeConfig(
       sessionToken: readString(s3?.sessionToken, base.s3.sessionToken),
       forcePathStyle: typeof s3?.forcePathStyle === 'boolean' ? s3.forcePathStyle : base.s3.forcePathStyle,
     },
-    profiles: uniqueProfiles([activeProfile, ...profiles]),
+    profiles: uniqueProfiles([activeProfile]),
     scopes: normalizeScopes(scopes, base.scopes),
     passphraseEnvVar: normalizeEnvName(raw.passphraseEnvVar, base.passphraseEnvVar),
     excluded: normalizeExcluded(excluded, base.excluded),
@@ -250,7 +235,7 @@ export function normalizeConfig(
   }
 }
 
-/** Read the plugin configuration, falling back to defaults when absent or corrupt. */
+
 export class ConfigStore {
   readonly path: string
   private readonly normalize: (input: unknown) => SyncConfig
@@ -271,13 +256,13 @@ export class ConfigStore {
     await writePrivateFile(this.path, `${JSON.stringify(safe, null, 2)}\n`)
   }
 
-  /** Display form of the directory. */
+  
   get displayPath(): string {
     return displayPath(this.path)
   }
 }
 
-/** Read/write the local runtime state. */
+
 export class StateStore {
   readonly path: string
   private readonly fresh: () => LocalState
@@ -310,18 +295,7 @@ export class StateStore {
   }
 }
 
-/**
- * Normalize an environment-variable *name*.
- *
- * Only a POSIX shell identifier can name a variable; anything else (a value with
- * spaces, quotes, dashes, or a non-string) is replaced by the fallback so the
- * configuration cannot claim to reference something that can never resolve.
- *
- * This is a syntax check, not a secret check: a password that happens to look
- * like an identifier (`alfred130211`) is syntactically a valid name. The
- * settings page therefore labels the field as a *variable name* and warns when
- * the named variable is not set, which is what surfaces that mistake.
- */
+
 export function normalizeEnvName(value: unknown, fallback: string): string {
   if (typeof value !== 'string') return fallback
   const trimmed = value.trim()
@@ -329,7 +303,7 @@ export function normalizeEnvName(value: unknown, fallback: string): string {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(trimmed) ? trimmed : fallback
 }
 
-/** Keep the profile list stable and free of duplicates. */
+
 function uniqueProfiles(values: readonly string[]): string[] {
   const seen = new Set<string>()
   const out: string[] = []
@@ -387,12 +361,12 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>
 }
 
-/** The profile directory for one profile name. */
+
 export function profileDir(dshHome: string, profile: string): string {
   return join(dshHome, 'profiles', profile)
 }
 
-/** The file name (not path) of a profile. */
+
 export function profileNameOf(dir: string): string {
   return basename(dir)
 }

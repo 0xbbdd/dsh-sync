@@ -1,7 +1,4 @@
-/**
- * Tests for the inventory helpers: filtering, counts, and the MCP display
- * projections (names only — never a header or environment value).
- */
+
 
 import { describe, expect, it } from 'vitest'
 import type { InventoryMcpRow, InventoryPluginRow, InventoryResponse } from '../../src/http/api-types.js'
@@ -19,7 +16,7 @@ import {
   providerRows,
 } from '../../client/src/inventory'
 
-/** One plugin row. */
+
 function plugin(patch: Partial<InventoryPluginRow> = {}): InventoryPluginRow {
   return {
     id: 'npm:@deepseek-ai/dsh-plugin-alpha',
@@ -35,7 +32,7 @@ function plugin(patch: Partial<InventoryPluginRow> = {}): InventoryPluginRow {
   }
 }
 
-/** One MCP row. */
+
 function mcp(patch: Partial<InventoryMcpRow> = {}): InventoryMcpRow {
   return {
     id: 'mcp:github',
@@ -52,7 +49,7 @@ function mcp(patch: Partial<InventoryMcpRow> = {}): InventoryMcpRow {
   }
 }
 
-/** A whole inventory response. */
+
 function response(patch: Partial<InventoryResponse> = {}): InventoryResponse {
   return {
     profile: 'default',
@@ -158,7 +155,7 @@ describe('MCP projections', () => {
 })
 
 describe('hiddenOfficialPlugins', () => {
-  /** Minimal response wrapping the given rows plus a hidden count. */
+  
   function response(hidden: number | undefined): InventoryResponse {
     return {
       profile: 'desktop',

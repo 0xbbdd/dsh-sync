@@ -1,33 +1,22 @@
-/**
- * Automatic synchronization.
- *
- * Three triggers, one queue: a startup run, a periodic timer, and a debounced
- * run after DSH reports a plugin change. Only one automatic run is ever in
- * flight — an interval that fires during a long restore is skipped rather than
- * queued, because queueing would multiply the work instead of catching up.
- *
- * Consecutive failures back the next attempt off exponentially, so a backend
- * that is down does not produce one failed git operation per interval forever.
- * @module scheduler
- */
+
 
 import type { AutoSyncConfig, SyncConfig, SyncLogger } from './types.js'
 import { SyncError, errorMessage } from './core/errors.js'
 import type { SyncEngine } from './engine/index.js'
 
-/** Scheduling surface used by the plugin entry. */
+
 export interface AutoSyncScheduler {
-  /** Apply the configuration; safe to call repeatedly. */
+  
   applyConfig(config: SyncConfig): void
-  /** Queue a debounced run after a plugin change. */
+  
   notifyPluginChange(): void
-  /** Stop every timer and drop the pending debounce. */
+  
   dispose(): void
-  /** Whether a run is currently scheduled or executing. */
+  
   status(): { scheduled: boolean; nextRunAt: string | null; failures: number }
 }
 
-/** Options of {@link createScheduler}. */
+
 export interface SchedulerOptions {
   engine: SyncEngine
   logger: SyncLogger
@@ -36,13 +25,13 @@ export interface SchedulerOptions {
   now?: () => Date
 }
 
-/** Longest backoff between automatic attempts. */
+
 const MAX_BACKOFF_MS = 60 * 60_000
 
-/** Runs before the backoff saturates. */
+
 const BACKOFF_STEPS = 5
 
-/** Create the automatic synchronizer. */
+
 export function createScheduler(options: SchedulerOptions): AutoSyncScheduler {
   const logger = options.logger
   const now = options.now ?? (() => new Date())
@@ -121,8 +110,8 @@ export function createScheduler(options: SchedulerOptions): AutoSyncScheduler {
     } catch (error) {
       const syncError = error instanceof SyncError ? error : new SyncError('internal', errorMessage(error))
       if (syncError.code === 'conflict-present' || syncError.code === 'confirmation-required') {
-        // A conflict is a decision, not a failure: retrying automatically would
-        // never resolve it, so the run pauses until the user acts.
+        
+        
         logger.warn('自动同步暂停：存在冲突或需要确认 / automatic sync paused: a conflict needs a decision')
         options.onFailure?.(syncError.message)
         return
@@ -201,7 +190,7 @@ export function createScheduler(options: SchedulerOptions): AutoSyncScheduler {
   }
 }
 
-/** Keep a timer from holding the process open. */
+
 function unref(handle: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>): void {
   const candidate = handle as { unref?: () => void }
   candidate.unref?.()

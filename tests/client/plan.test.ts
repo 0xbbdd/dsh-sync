@@ -1,7 +1,4 @@
-/**
- * Tests for the pure plan logic the Sync tab and confirmation dialog rely on:
- * summaries, destructive detection, conflict accounting, and grouped actions.
- */
+
 
 import { describe, expect, it } from 'vitest'
 import {

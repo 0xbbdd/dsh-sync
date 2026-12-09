@@ -1,22 +1,4 @@
-/**
- * Host-side HTTP routes for the Web settings page.
- *
- * Routes are registered on the Host connection's authenticated shared channel
- * (`connection.fetch.register`), so they inherit the deployment's Host/Origin
- * fence and browser authentication instead of inventing a second gate. Every
- * route is POST + JSON and answers with one envelope, `{ ok, value }` or
- * `{ ok, error }`, which the client parses once.
- *
- * Two rules are enforced here rather than in the page:
- *
- *  - **Secrets never travel to the browser.** The four storage credentials are
- *    blanked in every response, and an empty value coming back means "keep the
- *    stored one" — the page cannot overwrite a password it was never shown.
- *  - **A destructive plan is two-phase.** The engine refuses to execute
- *    without `confirmDestructive`, and an unresolved conflict refuses too; both
- *    refusals carry the plan so the page can render the decision.
- * @module http/routes
- */
+
 
 import { SyncError, errorMessage, toSyncError } from '../core/errors.js'
 import { API_PREFIX } from './api-types.js'
@@ -39,13 +21,13 @@ import type { DshConnection, DshContext, DshDisposer } from '../dsh.js'
 import type { SyncEngine } from '../engine/index.js'
 import type { ConnectionTestResult, SyncConfig, SyncConfigView, SyncLogger } from '../types.js'
 
-/** Maximum JSON body accepted by one route. */
+
 const MAX_BODY_BYTES = 1024 * 1024
 
-/** Callback every route implements. */
+
 type Handler = (body: Record<string, unknown>) => Promise<unknown>
 
-/** Secret fields that are blanked before a configuration leaves the process. */
+
 const SECRET_FIELDS: ReadonlyArray<readonly [path: string, key: string]> = [
   ['webdav', 'password'],
   ['webdav', 'token'],
@@ -53,12 +35,12 @@ const SECRET_FIELDS: ReadonlyArray<readonly [path: string, key: string]> = [
   ['s3', 'sessionToken'],
 ]
 
-/** Whether a thrown error is a `SyncError`. */
+
 function isSyncError(error: unknown): error is SyncError {
   return error instanceof SyncError
 }
 
-/** JSON response helper. */
+
 function json(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
     status,
@@ -69,14 +51,14 @@ function json(payload: unknown, status = 200): Response {
   })
 }
 
-/** Error envelope. */
+
 function failure(error: SyncError): Response {
   const apiError: ApiError = { code: error.code, message: error.message }
   if (error.details !== undefined) apiError.details = error.details
   return json({ ok: false, error: apiError })
 }
 
-/** Read and validate one JSON body. */
+
 async function readBody(request: Request): Promise<Record<string, unknown>> {
   const text = await request.text()
   if (text.length > MAX_BODY_BYTES) {
@@ -95,7 +77,7 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
   return parsed as Record<string, unknown>
 }
 
-/** Blank every storage credential in a configuration view. */
+
 export function blankSecrets(view: SyncConfigView): SyncConfigView {
   const next: SyncConfigView = {
     ...view,
@@ -105,14 +87,7 @@ export function blankSecrets(view: SyncConfigView): SyncConfigView {
   return next
 }
 
-/**
- * Re-fill blanked credentials from the stored configuration.
- *
- * The settings page sends the whole object back; an empty secret field means
- * "unchanged", so the stored value is substituted before normalization. A user
- * clearing a credential on purpose clears it through the local config file,
- * not through a page that never displayed the value.
- */
+
 export function restoreBlankedSecrets(input: unknown, stored: SyncConfig): unknown {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) return input
   const record = { ...(input as Record<string, unknown>) }
@@ -128,7 +103,7 @@ export function restoreBlankedSecrets(input: unknown, stored: SyncConfig): unkno
   return record
 }
 
-/** Register every route; returns a disposer removing all of them. */
+
 export function registerHttpRoutes(options: { ctx: DshContext; engine: SyncEngine; logger: SyncLogger }): DshDisposer {
   const disposers: DshDisposer[] = []
   const routeDisposer = options.ctx.inject(['connection'], scoped => {
@@ -327,7 +302,7 @@ export function registerHttpRoutes(options: { ctx: DshContext; engine: SyncEngin
   }
 }
 
-/** Parse user conflict decisions. */
+
 function asResolutions(value: unknown): import('../types.js').ConflictResolution[] | undefined {
   if (!Array.isArray(value)) return undefined
   const out: import('../types.js').ConflictResolution[] = []
@@ -357,7 +332,7 @@ function asStringArray(value: unknown): string[] | undefined {
   return out.length === 0 ? undefined : out
 }
 
-/** Exported for tests: map any throwable to the wire envelope. */
+
 export function toErrorEnvelope(error: unknown): { ok: false; error: ApiError } {
   if (error instanceof SyncError) {
     return {
@@ -372,7 +347,7 @@ export function toErrorEnvelope(error: unknown): { ok: false; error: ApiError } 
   return { ok: false, error: { code: 'internal', message: errorMessage(error) } }
 }
 
-/** Exported for tests: a plain connectivity result from an unknown throwable. */
+
 export function connectionFailure(kind: ConnectionTestResult['kind'], error: unknown): ConnectionTestResult {
   return {
     ok: false,

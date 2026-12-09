@@ -1,27 +1,11 @@
-/**
- * Structural types for the DeepSeek Harness host APIs this plugin uses.
- *
- * Deliberately structural: the plugin declares no runtime dependency on any
- * `@deepseek-ai/*` package, so it keeps loading when a Harness release moves an
- * internal module. Only the surface declared here is read, and every optional
- * member is feature-detected before use.
- *
- * The method lists were confirmed against the running DSH 0.2.2-rc.1 with
- * `cordis_inspect_query` (`Service`) rather than guessed.
- * @module dsh
- */
-/** Anything the Host context exposes through `ctx.get(name)`. */
 export type DshService = Record<string, unknown>;
-/** Minimal logging surface (`ctx.logger`). */
 export interface DshLogger {
     debug(...args: unknown[]): void;
     info(...args: unknown[]): void;
     warn(...args: unknown[]): void;
     error(...args: unknown[]): void;
 }
-/** Disposer returned by registration helpers. */
 export type DshDisposer = () => void | Promise<void>;
-/** The subset of the Cordis plugin context this plugin touches. */
 export interface DshContext {
     logger: DshLogger;
     get(name: string): DshService | undefined;
@@ -32,24 +16,16 @@ export interface DshContext {
     interval(callback: () => void, delayMs: number): DshDisposer;
     provide?(name: string, value: unknown): void;
 }
-/** Localized text as the Host's plugin metadata accepts it. */
 export type DshLocalizedText = string | {
     en: string;
     [locale: string]: string;
 };
-/** Display metadata a plugin or bundle may carry. */
 export interface DshPluginMeta {
     title?: DshLocalizedText;
     description?: DshLocalizedText;
     icon?: string;
     error?: string;
 }
-/**
- * One Loader entry as read through the plugin manager.
- *
- * `entryId` is the identity accepted by `setPluginEnabled`; `moduleName` is the
- * installed package name, which is also what a backup records.
- */
 export interface DshPluginInfo {
     entryId: string;
     moduleName: string;
@@ -60,14 +36,12 @@ export interface DshPluginInfo {
     patchId?: string;
     readOnlyReason?: string;
 }
-/** One row a bundle patch declares. */
 export interface DshBundleRowInfo {
     rowId: string;
     moduleName: string;
     meta?: DshPluginMeta;
     entryId?: string;
 }
-/** A bundle as listed by the profile's plugin manager. */
 export interface DshBundleInfo {
     name: string;
     official: boolean;
@@ -93,7 +67,6 @@ export interface DshBundleInfo {
     rows: DshBundleRowInfo[];
     overrides: string[];
 }
-/** Package-manager diagnostics from a plugin-manager operation. */
 export interface DshPackageResult {
     exitCode: number;
     output: string;
@@ -102,7 +75,6 @@ export interface DshPackageResult {
     kind?: string;
     timedOut?: boolean;
 }
-/** Outcome of `installBundle` / `removeBundle` / `setBundleEnabled` / `setPluginEnabled`. */
 export interface DshChangeResult {
     changed: boolean;
     application: 'applied' | 'restart-required' | 'overridden' | 'failed' | 'cancelled';
@@ -121,7 +93,6 @@ export interface DshChangeResult {
     pendingBuilds?: string[];
     approvedBuilds?: string[];
 }
-/** What `inspect()` reports about an install spec, before installing it. */
 export type DshPluginSpecInspection = {
     status: 'accepted';
     kind: 'registry' | 'path' | 'git' | 'tarball';
@@ -137,11 +108,6 @@ export type DshPluginSpecInspection = {
     reason: string;
     registries?: readonly string[];
 };
-/**
- * `ctx.pluginManager` — the Host's supported path for installing, removing and
- * toggling plugins. Using it keeps this plugin compatible with DSH's own
- * lifecycle and reload rules instead of editing profile files behind its back.
- */
 export interface DshPluginManager {
     listPlugins(): Promise<DshPluginInfo[]>;
     listBundles(): Promise<DshBundleInfo[]>;
@@ -166,7 +132,6 @@ export interface DshPluginManager {
         fallbackRegistries?: readonly string[];
     }>;
 }
-/** One registered settings namespace as reported by the settings service. */
 export interface DshSettingsDescriptor {
     ns: string;
     autoGenerate: boolean;
@@ -181,7 +146,6 @@ export interface DshSettingsDescriptor {
         set: boolean;
     }[];
 }
-/** One path-addressed settings edit. */
 export type DshSettingsPathOp = {
     op: 'set';
     path: readonly string[];
@@ -190,7 +154,6 @@ export type DshSettingsPathOp = {
     op: 'unset';
     path: readonly string[];
 };
-/** `ctx.settings` — form projection and owner of the user settings document. */
 export interface DshSettingsService {
     describe(options?: {
         redactSecrets?: boolean;
@@ -200,7 +163,6 @@ export interface DshSettingsService {
     mutate(ns: string, ops: readonly DshSettingsPathOp[], expectedRevision?: number): Promise<void>;
     prepareDocument?(): Promise<string | undefined>;
 }
-/** A Loader entry as returned by the config editor. */
 export interface DshLoaderEntry {
     id: string;
     name?: string;
@@ -209,12 +171,6 @@ export interface DshLoaderEntry {
     disabled?: boolean;
     [key: string]: unknown;
 }
-/**
- * `ctx.configEditor` — persist complete raw configs through the Loader path.
- *
- * `edit` writes the active profile's patch and applies the change immediately,
- * preserving comments and `!!js` expressions outside the replaced values.
- */
 export interface DshConfigEditor {
     entries(): DshLoaderEntry[];
     configuration(): Array<{
@@ -224,20 +180,16 @@ export interface DshConfigEditor {
     }>;
     edit(entry: DshLoaderEntry, change: (current: Record<string, unknown>, inherited: Record<string, unknown>) => Record<string, unknown>): Promise<void>;
 }
-/** A provider-managed API key record: the key value or an environment mapping. */
 export interface DshApiKeyRecord {
     readonly kind: 'api-key';
     readonly key?: string;
     readonly env?: Readonly<Record<string, string>>;
 }
-/** An opaque durable credential record owned by a plugin (an authorization grant). */
 export interface DshGrantRecord {
     readonly kind: 'grant';
     readonly payload: unknown;
 }
-/** One stored credential record. */
 export type DshCredentialRecord = DshApiKeyRecord | DshGrantRecord;
-/** The credential seam, reduced to the operations this plugin uses. */
 export interface DshCredentials {
     resolve(ref: string): Promise<{
         value: string;
@@ -255,11 +207,9 @@ export interface DshCredentials {
         kind: DshCredentialRecord['kind'];
     }[]>;
     readRecord?(key: string): Promise<DshCredentialRecord | undefined>;
-    /** Serialized read-modify-write; returning `undefined` leaves the entry untouched. */
     modifyRecord?(key: string, mutate: (current: DshCredentialRecord | undefined) => Promise<DshCredentialRecord | undefined>): Promise<DshCredentialRecord | undefined>;
     deleteRecord?(key: string): Promise<void>;
 }
-/** `ctx.connection` fetch route registry used to serve the settings page. */
 export interface DshConnection {
     fetch?: {
         register(route: {
@@ -270,13 +220,11 @@ export interface DshConnection {
         }): DshDisposer;
     };
 }
-/** What a profile context reports about the running profile. */
 export interface DshProfileContext {
     name?: string;
     dir?: string;
     installAnchor?: string;
 }
-/** `ctx.tools` registry, reduced to `register`. */
 export interface DshToolRegistry {
     register(definition: unknown): DshDisposer;
 }

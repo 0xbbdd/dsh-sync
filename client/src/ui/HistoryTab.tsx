@@ -1,11 +1,4 @@
-/**
- * History tab: the store's revision list with a two-step rollback.
- *
- * Clicking "Restore this revision" opens a confirmation dialog in `Page`; the
- * tab never calls the Host directly. That keeps every local overwrite behind an
- * explicit confirmation, which is the same rule the Sync tab follows.
- * @module ui/HistoryTab
- */
+
 
 import type { ReactElement } from 'react'
 import type { HistoryEntry, LastOperation } from '../../../src/types.js'
@@ -19,7 +12,7 @@ import {
 } from '../format'
 import { Badge, Banner, Button, Card, Empty, LinkButton, Loading } from './controls'
 
-/** Props for {@link HistoryTab}. */
+
 export interface HistoryTabProps {
   t: Translate
   entries: HistoryEntry[]
@@ -31,7 +24,7 @@ export interface HistoryTabProps {
   lastOperation: LastOperation | null
 }
 
-/** One revision row. */
+
 function HistoryRow(props: {
   t: Translate
   entry: HistoryEntry
@@ -89,7 +82,7 @@ function HistoryRow(props: {
   )
 }
 
-/** Render the history tab. */
+
 export function HistoryTab(props: HistoryTabProps): ReactElement {
   const { t, entries, lastOperation } = props
   const lastOperationKey = lastOperation === null ? null : operationLabelKey(lastOperation.operation)

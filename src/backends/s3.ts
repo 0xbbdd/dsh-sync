@@ -1,30 +1,4 @@
-/**
- * S3-compatible storage backend.
- *
- * Implements ListObjectsV2 / GetObject / PutObject / DeleteObject straight over
- * the global `fetch`, signing each request with the locally implemented SigV4
- * from {@link module:backends/sigv4}. Path-style and virtual-host addressing are
- * both supported, as are regions, session tokens and custom gateway endpoints
- * (MinIO, R2, B2, ...). Keys are joined segment-wise, so a configured prefix and
- * the store path can never produce a `//`.
- *
- * **Revision model.** Like WebDAV there is no commit id: the revision is a
- * SHA-256 over the sorted `(path, content digest)` pairs of the store, `null`
- * for an empty store. It is a pure function of the documents, so two devices
- * that see the same bytes agree, and an external writer changes it.
- *
- * **Concurrency.** The caller passes the revision it read; a mismatch fails the
- * write with {@link SyncError} code `conflict` instead of overwriting another
- * device. On top of that check, the objects being touched are re-listed and
- * their ETags compared with the ones observed at read time, and PUT carries
- * `If-Match` (or `If-None-Match: *` for a new object). S3 has no multi-object
- * transaction, so this is best-effort protection, which is exactly what the
- * engine can compensate for by re-reading.
- *
- * No credential is ever logged, included in a destination or embedded in a
- * message: only the access key id and bucket/prefix shapes are informational.
- * @module backends/s3
- */
+
 
 import { MAX_DOCUMENT_BYTES, MAX_STORE_FILES } from '../constants.js'
 import { SyncError, errorMessage } from '../core/errors.js'
@@ -44,58 +18,58 @@ import type {
 import type { BackendOptions } from './index.js'
 import { signAwsV4, uriEncode, type AwsCredentials } from './sigv4.js'
 
-/** Per-request timeout in milliseconds. */
+
 export const S3_TIMEOUT_MS = 60_000
 
-/** Objects requested per ListObjectsV2 page (the S3 maximum). */
+
 export const S3_LIST_PAGE_SIZE = 1_000
 
-/** Validated, derived view of {@link S3BackendConfig}. */
+
 export interface S3Settings {
-  /** Base endpoint URL (never contains credentials). */
+  
   endpoint: string
   region: string
   bucket: string
   forcePathStyle: boolean
-  /** `prefix` + store path, joined without duplicate slashes (`''` = bucket root). */
+  
   rootPrefix: string
-  /** Store directory, useful for URLs and diagnostics. */
+  
   storePath: string
   credentials: AwsCredentials
 }
 
-/** Addressing inputs of {@link buildS3ObjectUrl}. */
+
 export interface S3Address {
   endpoint: string
   bucket: string
-  /** Object key; `''` addresses the bucket root (for a listing). */
+  
   key: string
   forcePathStyle: boolean
 }
 
-/** One object returned by a listing. */
+
 interface S3ObjectInfo {
   key: string
-  /** ETag as S3 reports it, quotes included, when present. */
+  
   etag?: string
   size?: number
 }
 
-/** What one successful read cached for a later write. */
+
 interface S3Cache {
   revision: string | null
-  /** Store-relative path → SHA-256 of its bytes. */
+  
   digests: Map<string, string>
-  /** Store-relative path → ETag as listed. */
+  
   etags: Map<string, string>
 }
 
-/** Whether a caller signal is already aborted. */
+
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true
 }
 
-/** Decode the XML entities a response may contain. */
+
 function decodeXmlText(value: string): string {
   return value
     .replace(/&lt;/g, '<')
@@ -106,27 +80,23 @@ function decodeXmlText(value: string): string {
     .replace(/&amp;/g, '&')
 }
 
-/** Strip namespace prefixes from very small S3 XML documents. */
+
 function stripXmlPrefixes(xml: string): string {
   return xml.replace(/<(\/?)[A-Za-z0-9_.-]+:/g, '<$1')
 }
 
-/** Read the inner text of the first occurrence of one tag. */
+
 function xmlTag(xml: string, tag: string): string | undefined {
   const match = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, 'i').exec(xml)
   return match === null ? undefined : decodeXmlText((match[1] ?? '').trim())
 }
 
-/** Split one XML document into its `<Contents>` blocks. */
+
 function xmlBlocks(xml: string, tag: string): string[] {
   return xml.match(new RegExp(`<${tag}\\b[\\s\\S]*?</${tag}>`, 'gi')) ?? []
 }
 
-/**
- * Join key parts with exactly one `/` between segments.
- *
- * @throws {SyncError} `invalid-config` for a `..` segment or a NUL byte.
- */
+
 export function joinS3Key(...parts: ReadonlyArray<string | undefined>): string {
   const segments: string[] = []
   for (const part of parts) {
@@ -146,7 +116,7 @@ export function joinS3Key(...parts: ReadonlyArray<string | undefined>): string {
   return segments.join('/')
 }
 
-/** Build the URL of one S3 object (or of the bucket root when `key === ''`). */
+
 export function buildS3ObjectUrl(address: S3Address): URL {
   const endpoint = new URL(address.endpoint)
   const basePath = endpoint.pathname.replace(/\/+$/, '')
@@ -165,7 +135,7 @@ export function buildS3ObjectUrl(address: S3Address): URL {
   return new URL(`${endpoint.protocol}//${host}${pathname === '/' ? '/' : pathname}`)
 }
 
-/** Compute the store revision over a path → content-digest map. */
+
 export function computeS3Revision(digests: ReadonlyMap<string, string>): string | null {
   if (digests.size === 0) return null
   const lines = [...digests.entries()]
@@ -174,14 +144,14 @@ export function computeS3Revision(digests: ReadonlyMap<string, string>): string 
   return `sha256:${sha256Text(lines.join('\n'))}`
 }
 
-/** Strip surrounding quotes from an HTTP ETag. */
+
 function stripEtagQuotes(value: string | null | undefined): string {
   const trimmed = (value ?? '').trim()
   if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) return trimmed.slice(1, -1)
   return trimmed
 }
 
-/** Validate the S3 configuration and derive every value the client needs. */
+
 export function normalizeS3Config(config: S3BackendConfig, storePath = ''): S3Settings {
   const rawEndpoint = (config.endpoint ?? '').trim()
   if (rawEndpoint === '') {
@@ -242,11 +212,7 @@ export function normalizeS3Config(config: S3BackendConfig, storePath = ''): S3Se
   }
 }
 
-/**
- * Credential-free destination string for the settings page.
- *
- * Never throws: an incomplete configuration must still render.
- */
+
 export function describeS3Destination(
   config: Pick<S3BackendConfig, 'endpoint' | 'bucket' | 'prefix'>,
   storePath = '',
@@ -264,7 +230,7 @@ export function describeS3Destination(
   return `s3 ${endpoint}/${bucketPart}${prefix === '' ? '' : `/${prefix}`}`
 }
 
-/** Sanitize a store-relative path, rejecting traversal and absolute paths. */
+
 function safeStorePath(path: string): string {
   try {
     return normalizeStorePath(path)
@@ -273,11 +239,7 @@ function safeStorePath(path: string): string {
   }
 }
 
-/**
- * Create the S3-compatible storage backend.
- *
- * Construction performs no I/O; the first operation validates and connects.
- */
+
 export function createS3Backend(config: S3BackendConfig, options: BackendOptions): SyncBackend {
   const logger = options.logger
   const kind: BackendKind = 's3'
@@ -289,7 +251,7 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
     return cachedSettings
   }
 
-  /** Build the URL of one key (bucket root when `key === ''`). */
+  
   const objectUrl = (key: string): URL => {
     const current = settings()
     return buildS3ObjectUrl({
@@ -300,10 +262,10 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
     })
   }
 
-  /** Build the URL of a store document. */
+  
   const documentUrl = (relativePath: string): URL => objectUrl(joinS3Key(settings().rootPrefix, relativePath))
 
-  /** Build the response error for one status code. */
+  
   const statusError = (method: string, status: number, detail: string): SyncError => {
     const context = redactText(detail)
     if (status === 401 || status === 403) {
@@ -324,7 +286,7 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
     return new SyncError('internal', `S3 请求失败 / the S3 request failed (${method} ${status} ${context})`)
   }
 
-  /** Send one signed request. */
+  
   const send = async (
     method: string,
     url: URL,
@@ -370,7 +332,7 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
     }
   }
 
-  /** Read the S3 error code from a failed response body, when present. */
+  
   const errorDetail = async (response: Response): Promise<string> => {
     try {
       const text = await response.text()
@@ -381,7 +343,7 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
     }
   }
 
-  /** One ListObjectsV2 page. */
+  
   const listPage = async (
     prefix: string,
     maxKeys: number,
@@ -424,7 +386,7 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
     }
   }
 
-  /** List every object under one prefix, following continuation tokens. */
+  
   const listAll = async (prefix: string, signal?: AbortSignal): Promise<S3ObjectInfo[]> => {
     const objects: S3ObjectInfo[] = []
     let token: string | undefined
@@ -444,7 +406,7 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
     return objects
   }
 
-  /** Read one object; null when it no longer exists. */
+  
   const getObject = async (key: string, signal?: AbortSignal): Promise<Uint8Array | null> => {
     const response = await send('GET', objectUrl(key), { signal })
     if (response.status === 404) return null
@@ -463,7 +425,7 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
     return new Uint8Array(buffer)
   }
 
-  /** Put one object with a best-effort compare-and-swap precondition. */
+  
   const putObject = async (
     key: string,
     bytes: Uint8Array,
@@ -483,7 +445,7 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
     return etag === '' ? undefined : etag
   }
 
-  /** Delete one object; a missing object is a no-op. */
+  
   const deleteObject = async (key: string, signal?: AbortSignal): Promise<void> => {
     const response = await send('DELETE', objectUrl(key), { signal })
     if (response.status === 404) return
@@ -505,12 +467,12 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
     const seen = new Set<string>()
     for (const object of listing) {
       if (isAborted(signal)) throw new SyncError('cancelled', '操作已取消 / operation cancelled')
-      if (object.key.endsWith('/')) continue // a zero-byte "directory" marker
+      if (object.key.endsWith('/')) continue 
       if (!object.key.startsWith(prefix)) continue
       const relative = object.key.slice(prefix.length)
       if (relative === '') continue
-      // Keys are flat strings on S3: a key may name a "path" with any shape, so
-      // normalize it exactly like a filesystem path before accepting it.
+      
+      
       const path = safeStorePath(relative)
       if (seen.has(path)) continue
       seen.add(path)
@@ -532,7 +494,7 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
     return { revision: cache.revision, files }
   }
 
-  /** Normalize the caller's write into safe, unique, size-checked documents. */
+  
   const normalizeFiles = (files: Map<string, Uint8Array>): Array<{ path: string; bytes: Uint8Array; digest: string }> => {
     if (!(files instanceof Map)) {
       throw new SyncError('invalid-config', '待写入文件必须是映射 / files must be a Map')
@@ -558,7 +520,7 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
     return out
   }
 
-  /** Normalize the caller's deletion list. */
+  
   const normalizeDeletions = (deletions: readonly string[]): string[] => {
     if (!Array.isArray(deletions)) {
       throw new SyncError('invalid-config', 'deletions 必须是数组 / deletions must be an array')
@@ -582,8 +544,8 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
     const current = settings()
     const files = normalizeFiles(request.files)
     const deletions = normalizeDeletions(request.deletions)
-    // The caller's revision is authoritative: re-read the store and compare, so
-    // a concurrent change is detected even when none of *our* objects changed.
+    
+    
     if (request.expectedRevision !== null || cache === null) await read(request.signal)
     const snapshot = cache
     if (snapshot === null) throw new SyncError('internal', '存储状态不可用 / the store state is unavailable')
@@ -600,8 +562,8 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
       logger.debug('store write made no changes')
       return { changed: false, revision: snapshot.revision, changedFiles: [], retried: false }
     }
-    // Re-list once and verify the ETags of every object this write touches. S3
-    // has no atomic multi-object write, so this narrows (not closes) the race.
+    
+    
     const prefix = current.rootPrefix === '' ? '' : `${current.rootPrefix}/`
     const listing = await listAll(prefix, request.signal)
     const currentEtag = new Map<string, string | undefined>()
@@ -668,7 +630,7 @@ export function createS3Backend(config: S3BackendConfig, options: BackendOptions
   }
 
   const history = async (_historyOptions: { limit?: number; signal?: AbortSignal } = {}): Promise<HistoryEntry[]> => {
-    // Object stores have no revision history; the engine keeps its own log.
+    
     return []
   }
 

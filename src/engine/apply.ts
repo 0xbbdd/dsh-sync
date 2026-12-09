@@ -1,20 +1,4 @@
-/**
- * The local applier: turns one planned action into a change on this device.
- *
- * Every mutation goes through a supported seam rather than editing files
- * directly:
- *
- *  - plugins are installed, enabled and removed through `ctx.pluginManager`;
- *  - entry configuration is written through `ctx.configEditor`, which preserves
- *    comments and `!!js` expressions and applies the change through the Loader;
- *  - credentials are written through `ctx.credentials`.
- *
- * The filesystem is only touched where DSH exposes no service for it: the
- * settings-page fallback when `configEditor` is missing, and a profile patch
- * entry that does not exist locally yet. Those paths are marked as requiring a
- * restart, because nothing applied them to the running composition.
- * @module engine/apply
- */
+
 
 import { dirname, join } from 'node:path'
 import type {
@@ -34,44 +18,45 @@ import type {
 import { fileURLToPath } from 'node:url'
 import { SyncError, errorMessage } from '../core/errors.js'
 import { asJsonObject, sanitizeJson } from '../core/json.js'
+import { isInside } from '../core/paths.js'
 import { sanitizeUrl } from '../core/redact.js'
-import { pathExists, readTextFile, writePrivateFile } from '../core/fs.js'
-import { mergePatch, preserveMaskedValues, splitPatch, upsertBlock } from '../core/patch.js'
+import { pathExists, readTextFile, removeFile, writePrivateFile } from '../core/fs.js'
+import { mergePatch, patchEntryTexts, preserveMaskedValues, removeBlock, splitPatch, upsertBlock } from '../core/patch.js'
 import { emitPatchEntry, type Emittable } from '../core/yaml.js'
 import type { DshChangeResult, DshConfigEditor, DshCredentials, DshLoaderEntry, DshPluginManager } from '../dsh.js'
 import { decryptSecrets } from './crypto.js'
 import { asConfigFile, asMcpRecord, asPluginConfigRecord, asPluginRecord, asProviderRecord } from './sections.js'
 import { writeSecrets } from '../collect/secrets.js'
 
-/** Services and paths the applier needs. */
+
 export interface ApplierOptions {
   dshHome: string
   profile: string
-  /** Absolute profile directory. */
+  
   profileDir: string
   logger: SyncLogger
   pluginManager?: DshPluginManager | undefined
   configEditor?: DshConfigEditor | undefined
   credentials?: DshCredentials | undefined
-  /** Passphrase for restoring the encrypted secret slice, when configured. */
+  
   passphrase?: string | undefined
   env?: NodeJS.ProcessEnv
-  /** Whether a change needs a DSH restart to take effect. */
+  
   setRestartRequired?: (reason: string) => void
 }
 
-/** Per-action execution options. */
+
 export interface ApplyOptions {
-  /** Baseline value of the item, for a safe document merge. */
+  
   base?: JsonValue
 }
 
-/** Applies one plan action to this device. */
+
 export interface Applier {
   apply(action: PlanAction, options?: ApplyOptions): Promise<ActionOutcome>
 }
 
-/** Create the local applier for one profile. */
+
 export function createApplier(options: ApplierOptions): Applier {
   const logger = options.logger
 
@@ -103,6 +88,8 @@ export function createApplier(options: ApplierOptions): Applier {
         return setPluginEnabled(action)
       case 'remove-plugin':
         return removePlugin(action)
+      case 'remove-local-item':
+        return removeLocalItem(action)
       case 'write-plugin-config':
         return writePluginConfig(action)
       case 'write-provider':
@@ -113,7 +100,7 @@ export function createApplier(options: ApplierOptions): Applier {
         return writeDshConfig(action, applyOptions)
       case 'write-secret':
         return writeSecret(action)
-      // Push actions never touch this device; the engine owns the store write.
+      
       case 'push-plugin':
       case 'push-plugin-config':
       case 'push-provider':
@@ -127,7 +114,7 @@ export function createApplier(options: ApplierOptions): Applier {
     }
   }
 
-  /** Install or change the version of one plugin. */
+  
   const installPlugin = async (action: PlanAction): Promise<string> => {
     const manager = options.pluginManager
     if (manager === undefined) throw new SyncError('unsupported', '当前环境没有插件管理服务 / no plugin manager service')
@@ -158,7 +145,7 @@ export function createApplier(options: ApplierOptions): Applier {
       saveExact: true,
     })
     if (result.application === 'failed' && result.error?.code === 'already-installed') {
-      // DSH refuses to install over an installed name; replace it deliberately.
+      
       const removal = await manager.removeBundle(plugin.name)
       if (removal.application === 'failed') {
         throw new SyncError('unsupported', `无法替换已安装插件 / cannot replace the installed plugin: ${removal.error?.diagnostic ?? ''}`)
@@ -176,7 +163,7 @@ export function createApplier(options: ApplierOptions): Applier {
     return `${plugin.name}${plugin.version === null ? '' : `@${plugin.version}`} ${result.application}${enabled}`
   }
 
-  /** Make sure the installed plugin matches the synchronized enabled state. */
+  
   const ensureEnabled = async (
     action: PlanAction,
     moduleName: string,
@@ -220,7 +207,7 @@ export function createApplier(options: ApplierOptions): Applier {
     const manager = options.pluginManager
     if (manager === undefined) throw new SyncError('unsupported', '当前环境没有插件管理服务 / no plugin manager service')
     const plugin = asPluginRecord(action.value ?? null)
-    const name = plugin?.name ?? action.name
+    const name = plugin?.name ?? action.id
     const result = await manager.removeBundle(name)
     if (result.application === 'failed') {
       throw new SyncError('unsupported', `移除失败 / remove failed: ${result.error?.diagnostic ?? ''}`)
@@ -229,18 +216,96 @@ export function createApplier(options: ApplierOptions): Applier {
     return `已移除 / removed ${name}`
   }
 
-  /** Write the primary entry's configuration for one plugin. */
+  const removeLocalItem = async (action: PlanAction): Promise<string> => {
+    if (action.section === 'dsh-config') {
+      const file = asConfigFile(action.value ?? null)
+      const relative = file?.path ?? action.id
+      if (relative.trim() === '' || relative.includes('\\')) {
+        throw new SyncError('invalid-config', `非法配置路径 / invalid configuration path: ${relative}`)
+      }
+      const target = join(options.dshHome, ...relative.split('/'))
+      if (!isInside(options.dshHome, target)) {
+        throw new SyncError('invalid-config', `配置路径越界 / configuration path escapes the DSH home: ${relative}`)
+      }
+      await removeFile(target)
+      options.setRestartRequired?.(`${relative} removed`)
+      return `${relative} 已删除 / removed`
+    }
+
+    if (action.section === 'providers') {
+      const provider = asProviderRecord(action.value ?? null)
+      if (provider === null) throw new SyncError('invalid-config', 'provider 记录无效 / invalid provider record')
+      const editor = options.configEditor
+      if (editor === undefined) {
+        throw new SyncError('unsupported', '当前环境没有配置编辑服务 / no config editor service')
+      }
+      const target = findProviderTarget(editor.entries(), provider)
+      if (target === undefined) {
+        throw new SyncError('not-found', `找不到 provider ${provider.id} 所属的条目 / no entry hosts provider ${provider.id}`)
+      }
+      await editor.edit(target.entry, current => {
+        if (target.flat) {
+          const next: Record<string, unknown> = { ...current }
+          for (const key of Object.keys(providerToConfig(provider))) delete next[key]
+          return next
+        }
+        const providers = asJsonObject(current.providers ?? null) ?? {}
+        const next: JsonObject = { ...providers }
+        delete next[provider.id]
+        return { ...current, providers: sanitizeJson(next) }
+      })
+      options.setRestartRequired?.('provider removal applied through the Loader')
+      return `${provider.id} 已删除 / removed`
+    }
+
+    if (action.section === 'plugin-configs') {
+      const record = asPluginConfigRecord(action.value ?? null)
+      const moduleName = record?.moduleName ?? action.id
+      await writeEntryConfig(record?.entryIds ?? [], moduleName, {}, record?.redacted ?? [])
+      return `${moduleName} 配置已清空 / configuration cleared`
+    }
+
+    if (action.section === 'mcp') {
+      const server = asMcpRecord(action.value ?? null)
+      const serverName = server?.serverName ?? action.id
+      const editorEntry = options.configEditor
+        ?.entries()
+        .find(entry => {
+          if (server !== null && entry.id === server.entryId) return true
+          const config = asJsonObject(entry.config ?? null)
+          return config !== null && config.serverName === serverName
+        })
+      const entryId = editorEntry?.id ?? server?.entryId ?? action.id
+      const candidates = [join(options.profileDir, 'cordis.patch.yml'), join(options.dshHome, 'cordis.patch.yml')]
+      let removed = false
+      for (const patchPath of candidates) {
+        const current = await readTextFile(patchPath)
+        if (current === null) continue
+        const present = splitPatch(current).blocks.some(
+          block => block.id === entryId || block.insertIds.includes(entryId),
+        )
+        if (!present) continue
+        await writePrivateFile(patchPath, removeBlock(current, entryId))
+        removed = true
+      }
+      if (!removed) throw new SyncError('not-found', `补丁中找不到 MCP 条目 / no patch entry for MCP server ${serverName}`)
+      options.setRestartRequired?.(`MCP entry ${entryId} removed`)
+      return `${serverName} 已删除 / removed`
+    }
+
+    throw new SyncError('unsupported', `无法删除该 section 的条目 / cannot remove an item in section ${action.section}`)
+  }
+
+  
   const writePluginConfig = async (action: PlanAction): Promise<string> => {
     const record = asPluginConfigRecord(action.value ?? null)
     if (record === null) throw new SyncError('invalid-config', '插件配置记录无效 / invalid plugin config record')
-    const entryId = record.entryIds[0]
-    if (entryId === undefined) throw new SyncError('invalid-config', `插件 ${record.moduleName} 没有可写入的条目 / no entry to write`)
-    const removed = await writeEntryConfig(entryId, record.moduleName, record.values, record.redacted)
+    const removed = await writeEntryConfig(record.entryIds, record.moduleName, record.values, record.redacted)
     const suffix = removed.length === 0 ? '' : `（保留本地敏感字段 / kept local secret keys: ${removed.join(', ')}）`
     return `${record.moduleName} 配置已写入 / configuration written${suffix}`
   }
 
-  /** Write one provider declaration into its hosting LLM entry. */
+  
   const writeProvider = async (action: PlanAction): Promise<string> => {
     const provider = asProviderRecord(action.value ?? null)
     if (provider === null) throw new SyncError('invalid-config', 'provider 记录无效 / invalid provider record')
@@ -248,28 +313,28 @@ export function createApplier(options: ApplierOptions): Applier {
     if (editor === undefined) {
       throw new SyncError('unsupported', '当前环境没有配置编辑服务 / no config editor service')
     }
-    const entries = editor.entries()
-    const target =
-      entries.find(entry => entry.id === provider.entryId) ??
-      entries.find(entry => {
-        const providers = asJsonObject(entry.config?.providers ?? null)
-        return providers !== null && provider.id in providers
-      }) ??
-      entries.find(entry => typeof entry.name === 'string' && entry.name.includes('llm'))
+    const target = findProviderTarget(editor.entries(), provider)
     if (target === undefined) {
-      throw new SyncError('unsupported', '找不到声明模型 provider 的条目 / no LLM entry declares providers')
+      throw new SyncError(
+        'not-found',
+        `无法唯一定位 provider ${provider.id} 所属的条目 / cannot uniquely locate the entry that hosts provider ${provider.id}`,
+      )
     }
-    await editor.edit(target, current => {
+    await editor.edit(target.entry, current => {
+      const config = providerToConfig(provider)
+      if (target.flat) {
+        return { ...current, ...config }
+      }
       const providers = asJsonObject(current.providers ?? null) ?? {}
       const next: JsonObject = { ...providers }
-      next[provider.id] = providerToConfig(provider)
+      next[provider.id] = config
       return { ...current, providers: sanitizeJson(next) }
     })
     options.setRestartRequired?.('provider configuration applied through the Loader')
     return `${provider.id} → ${provider.displayName ?? provider.id}`
   }
 
-  /** Write one MCP server definition as its own Loader entry. */
+  
   const writeMcp = async (action: PlanAction): Promise<string> => {
     const server = asMcpRecord(action.value ?? null)
     if (server === null) throw new SyncError('invalid-config', 'MCP 记录无效 / invalid MCP record')
@@ -289,15 +354,15 @@ export function createApplier(options: ApplierOptions): Applier {
         return `${server.serverName} 已更新 / updated`
       }
     }
-    // A brand-new entry has no Loader target, so it is inserted into the patch;
-    // the Loader picks it up on the next composition (a restart).
+    
+    
     const entryId = safeEntryId(server.entryId === '' ? `mcp-${server.serverName}` : server.entryId)
     await insertPatchEntry(entryId, config)
     options.setRestartRequired?.(`MCP entry ${entryId} inserted into the profile patch`)
     return `${server.serverName} 需要重启后生效 / restart required`
   }
 
-  /** Write one configuration file, merging per entry for patch documents. */
+  
   const writeDshConfig = async (action: PlanAction, applyOptions: ApplyOptions): Promise<string> => {
     const file = asConfigFile(action.value ?? null)
     if (file === null) throw new SyncError('invalid-config', '配置文件记录无效 / invalid config file record')
@@ -309,8 +374,8 @@ export function createApplier(options: ApplierOptions): Applier {
       const base = asConfigFile(applyOptions.base ?? null)
       const merged = await mergePatchText(current, remote, base)
       content = merged.text
-      // Values the collector masked must not overwrite the ones this device
-      // already has; anything still masked had no local value to keep.
+      
+      
       const masked = preserveMaskedValues(current, content)
       content = masked.text
       if (content === current) return `${remote.path} 已是最新 / already up to date`
@@ -364,7 +429,7 @@ export function createApplier(options: ApplierOptions): Applier {
     return 'cordis.yml 已写入 / written'
   }
 
-  /** Restore the encrypted secret slice. */
+  
   const writeSecret = async (action: PlanAction): Promise<string> => {
     const envelope = action.value as SecretsEnvelope | undefined
     if (envelope === undefined || envelope === null) throw new SyncError('invalid-config', '密钥包无效 / invalid secret envelope')
@@ -378,18 +443,9 @@ export function createApplier(options: ApplierOptions): Applier {
     return `已恢复 ${payload.refs.length} 个密钥引用 / restored ${payload.refs.length} secret references`
   }
 
-  /**
-   * Write an entry's configuration through the config editor.
-   *
-   * The synchronized record deliberately has no secret values (the collector
-   * dropped them and reported their paths as `redacted`), so a wholesale
-   * replace would delete a local API key that was never synchronized. The merge
-   * below applies the synchronized values while keeping every local field the
-   * record does not carry; the paths that were redacted are reported back so the
-   * outcome can tell the user what stayed local.
-   */
+  
   const writeEntryConfig = async (
-    entryId: string,
+    candidateIds: readonly string[],
     moduleName: string,
     values: JsonObject,
     redacted: readonly string[] = [],
@@ -398,19 +454,29 @@ export function createApplier(options: ApplierOptions): Applier {
     if (editor === undefined) {
       throw new SyncError('unsupported', '当前环境没有配置编辑服务 / no config editor service')
     }
-    const entry = editor.entries().find(candidate => candidate.id === entryId)
+    const entries = editor.entries()
+    const entry =
+      candidateIds.map(id => entries.find(candidate => candidate.id === id)).find(candidate => candidate !== undefined) ??
+      entries.find(candidate => candidate.name === moduleName)
     if (entry === undefined) {
-      throw new SyncError('not-found', `未找到条目 / entry not found: ${entryId} (${moduleName})`)
+      throw new SyncError(
+        'not-found',
+        `未找到条目 / entry not found: ${candidateIds.join(', ') || moduleName} (${moduleName})`,
+      )
     }
     const kept: string[] = []
     await editor.edit(entry, current => {
-      const merged: JsonObject = { ...(sanitizeJson(current) as JsonObject) }
-      for (const [key, value] of Object.entries(sanitizeJson(values) as JsonObject)) {
-        merged[key] = value
-      }
+      const merged: JsonObject = { ...(sanitizeJson(values) as JsonObject) }
+      const local = sanitizeJson(current)
       for (const path of redacted) {
-        const root = path.split(/[.[]/)[0] ?? path
-        if (root in current) kept.push(root)
+        const tokens = configPathTokens(path)
+        if (tokens.length === 0) continue
+        if (/^\[\d+\]$/.test(tokens[tokens.length - 1] ?? '')) tokens.pop()
+        if (tokens.length === 0) continue
+        const value = readConfigPath(local, tokens)
+        if (value === undefined) continue
+        writeConfigPath(merged, tokens, value)
+        kept.push(tokens.join('.'))
       }
       return merged
     })
@@ -418,7 +484,7 @@ export function createApplier(options: ApplierOptions): Applier {
     return [...new Set(kept)]
   }
 
-  /** Insert or replace one entry in the active profile patch. */
+  
   const insertPatchEntry = async (entryId: string, config: JsonObject): Promise<void> => {
     const patchPath = join(options.profileDir, 'cordis.patch.yml')
     const current = (await readTextFile(patchPath)) ?? '[]\n'
@@ -431,7 +497,7 @@ export function createApplier(options: ApplierOptions): Applier {
     await writePrivateFile(patchPath, next)
   }
 
-  /** Record whether a plugin-manager change needs a restart. */
+  
   const noteApplication = (result: DshChangeResult): void => {
     if (result.application === 'restart-required') {
       options.setRestartRequired?.(result.restartReason ?? 'plugin change needs a restart')
@@ -441,10 +507,10 @@ export function createApplier(options: ApplierOptions): Applier {
   return { apply }
 }
 
-/** Module name of the MCP client entry this plugin writes. */
+
 const MCP_ENTRY_MODULE = '@deepseek-ai/dsh-mcp-client'
 
-/** Find one installed plugin by module name. */
+
 async function findInstalled(
   manager: DshPluginManager,
   moduleName: string,
@@ -462,7 +528,7 @@ async function findInstalled(
   }
 }
 
-/** Every Loader row that belongs to one module. */
+
 async function listRows(
   manager: DshPluginManager,
   moduleName: string,
@@ -473,18 +539,21 @@ async function listRows(
     .map(plugin => ({ entryId: plugin.entryId, enabled: plugin.enabled }))
 }
 
-/** Turn a provider record back into the configuration object it came from. */
+
 export function providerToConfig(provider: ProviderRecord): JsonObject {
   const config: JsonObject = { ...provider.extra }
   if (provider.displayName !== undefined) config.displayName = provider.displayName
   if (provider.api !== undefined) config.api = provider.api
   if (provider.baseURL !== undefined) config.baseURL = provider.baseURL
   if (provider.apiKeyEnv !== undefined) config.apiKeyEnv = provider.apiKeyEnv
-  config.models = provider.models.map(id => ({ id, name: id }))
+  config.models =
+    provider.modelDefinitions === undefined
+      ? provider.models.map(id => ({ id, name: id }))
+      : provider.modelDefinitions
   return sanitizeJson(config) as JsonObject
 }
 
-/** Turn an MCP record back into the entry configuration it came from. */
+
 export function mcpToConfig(server: McpServerRecord): JsonObject {
   const config: JsonObject = { ...server.config }
   config.serverName = server.serverName
@@ -496,13 +565,107 @@ export function mcpToConfig(server: McpServerRecord): JsonObject {
   return sanitizeJson(config) as JsonObject
 }
 
-/**
- * Scan `id` → `name` pairs out of a patch document.
- *
- * Handles both a top-level override block (`- id:` … `name:`) and the rows
- * nested in an `insert:` block, which is where a home patch usually carries a
- * `file://` plugin.
- */
+interface ProviderTarget {
+  entry: DshLoaderEntry
+  flat: boolean
+}
+
+function isFlatProviderEntry(entry: DshLoaderEntry): boolean {
+  const config = asJsonObject(entry.config ?? null)
+  if (config === null) return false
+  if (asJsonObject(config.providers ?? null) !== null) return false
+  const shaped =
+    'api' in config ||
+    'apiKeyEnv' in config ||
+    'baseURL' in config ||
+    'baseUrl' in config ||
+    Array.isArray(config.models)
+  if (!shaped) return false
+  const name = `${entry.id} ${entry.name ?? ''}`.toLowerCase()
+  return name.includes('llm') || name.includes('provider') || name.includes('model')
+}
+
+function findProviderTarget(entries: readonly DshLoaderEntry[], provider: ProviderRecord): ProviderTarget | undefined {
+  const byId = entries.find(entry => entry.id === provider.entryId)
+  if (byId !== undefined) {
+    return { entry: byId, flat: isFlatProviderEntry(byId) }
+  }
+  const dicts = entries.flatMap(entry => {
+    const providers = asJsonObject(entry.config?.providers ?? null)
+    return providers === null ? [] : [{ entry, providers }]
+  })
+  const named = dicts.find(candidate => provider.id in candidate.providers)
+  if (named !== undefined) return { entry: named.entry, flat: false }
+  const apiMatches = dicts.filter(candidate =>
+    Object.values(candidate.providers).some(value => asJsonObject(value)?.api === provider.api),
+  )
+  if (apiMatches.length === 1) return { entry: (apiMatches[0] as { entry: DshLoaderEntry }).entry, flat: false }
+  if (dicts.length === 1) return { entry: (dicts[0] as { entry: DshLoaderEntry }).entry, flat: false }
+  const flat = entries.filter(isFlatProviderEntry)
+  if (flat.length === 1) return { entry: flat[0] as DshLoaderEntry, flat: true }
+  return undefined
+}
+
+function configPathTokens(path: string): string[] {
+  return path.match(/[^.[\]]+|\[\d+\]/g) ?? []
+}
+
+function readConfigPath(root: JsonValue | undefined, tokens: readonly string[]): JsonValue | undefined {
+  let current: JsonValue | undefined = root
+  for (const token of tokens) {
+    const index = /^\[(\d+)\]$/.exec(token)
+    if (index !== null) {
+      if (!Array.isArray(current)) return undefined
+      current = current[Number(index[1])]
+      continue
+    }
+    if (current === null || current === undefined || typeof current !== 'object' || Array.isArray(current)) {
+      return undefined
+    }
+    current = (current as JsonObject)[token]
+  }
+  return current
+}
+
+function writeConfigPath(root: JsonObject, tokens: readonly string[], value: JsonValue): void {
+  let current: JsonValue = root
+  for (let index = 0; index < tokens.length - 1; index += 1) {
+    const token = tokens[index] as string
+    const nextIsIndex = /^\[\d+\]$/.test(tokens[index + 1] ?? '')
+    const arrayIndex = /^\[(\d+)\]$/.exec(token)
+    if (arrayIndex !== null) {
+      if (!Array.isArray(current)) return
+      const position = Number(arrayIndex[1])
+      let next: JsonValue = current[position] ?? null
+      if (next === null || next === undefined || typeof next !== 'object') {
+        next = nextIsIndex ? [] : {}
+        current[position] = next
+      }
+      current = next
+      continue
+    }
+    if (current === null || typeof current !== 'object' || Array.isArray(current)) return
+    const record = current as JsonObject
+    let next: JsonValue = record[token] ?? null
+    if (next === null || next === undefined || typeof next !== 'object') {
+      next = nextIsIndex ? [] : {}
+      record[token] = next
+    }
+    current = next
+  }
+  const last = tokens[tokens.length - 1] as string
+  const lastIndex = /^\[(\d+)\]$/.exec(last)
+  if (lastIndex !== null) {
+    if (!Array.isArray(current)) return
+    current[Number(lastIndex[1])] = value
+    return
+  }
+  if (current === null || typeof current !== 'object' || Array.isArray(current)) return
+  ;(current as JsonObject)[last] = value
+}
+
+
+
 export function scanPatchEntryNames(text: string): Array<{ id: string; name: string }> {
   const out: Array<{ id: string; name: string }> = []
   let current: { id: string; name: string } | null = null
@@ -525,7 +688,7 @@ export function scanPatchEntryNames(text: string): Array<{ id: string; name: str
   return out.filter(entry => entry.name !== '')
 }
 
-/** Strip surrounding single or double quotes from a scalar. */
+
 function unquoteScalar(value: string): string {
   const trimmed = value.trim()
   if (trimmed.length >= 2) {
@@ -536,15 +699,7 @@ function unquoteScalar(value: string): string {
   return trimmed
 }
 
-/**
- * Find entries that point at a local file this device does not have.
- *
- * A `file://` plugin is machine-local by definition: its code lives at an
- * absolute path that another device does not share. Copying such an entry into
- * another device's patch would make the Loader try to import a file that is not
- * there (and would leak the path), so a restore keeps the local state instead
- * and reports what it skipped.
- */
+
 export async function findMachineLocalEntryIds(text: string): Promise<Array<{ id: string; name: string }>> {
   const missing: Array<{ id: string; name: string }> = []
   for (const entry of scanPatchEntryNames(text)) {
@@ -561,7 +716,7 @@ export async function findMachineLocalEntryIds(text: string): Promise<Array<{ id
   return missing
 }
 
-/** Merge a remote patch file into the local text without dropping local entries. */
+
 export async function mergePatchText(
   localText: string,
   remote: ConfigFileRecord,
@@ -578,24 +733,12 @@ export async function mergePatchText(
   }
   if (remoteIds.size === 0) return { text: localText, skipped }
   if (base === null) {
-    // First pull: adopt every portable remote entry, keep any local-only block.
+    
     return { text: mergePatch(localText, remote.content, { takeIds: [...remoteIds] }).text, skipped }
   }
-  const baseMap = new Map<string, string>()
-  for (const block of splitPatch(base.content).blocks) {
-    if (block.id !== null) baseMap.set(block.id, block.text)
-    for (const id of block.insertIds) baseMap.set(id, block.text)
-  }
-  const localMap = new Map<string, string>()
-  for (const block of splitPatch(localText).blocks) {
-    if (block.id !== null) localMap.set(block.id, block.text)
-    for (const id of block.insertIds) localMap.set(id, block.text)
-  }
-  const remoteMap = new Map<string, string>()
-  for (const block of splitPatch(remote.content).blocks) {
-    if (block.id !== null) remoteMap.set(block.id, block.text)
-    for (const id of block.insertIds) remoteMap.set(id, block.text)
-  }
+  const baseMap = patchEntryTexts(base.content)
+  const localMap = patchEntryTexts(localText)
+  const remoteMap = patchEntryTexts(remote.content)
   const take: string[] = []
   for (const id of remoteIds) {
     if (skipIds.has(id)) continue
@@ -603,8 +746,8 @@ export async function mergePatchText(
     if (remoteText === undefined) continue
     const baseText = baseMap.get(id)
     const localTouched = localMap.get(id) !== baseText
-    // A locally modified entry stays local; the conflict resolution path decides
-    // it explicitly, so silently overwriting here would lose that work.
+    
+    
     if (localTouched) continue
     if (remoteText !== baseText) take.push(id)
   }
@@ -612,18 +755,12 @@ export async function mergePatchText(
   return { text: mergePatch(localText, remote.content, { takeIds: take }).text, skipped }
 }
 
-/**
- * Whether a dependency specifier points at something only this machine has.
- *
- * `link:` / `file:` / `workspace:` / `portal:` all name a local path. Copying
- * one from another device's `package.json` would leave a dependency pointing at
- * a path that does not exist, and the loader would fail on the next install.
- */
+
 export function isMachineLocalSpec(spec: string): boolean {
   return /^(?:link|file|workspace|portal):/i.test(spec.trim())
 }
 
-/** Merge a remote `package.json` into the local one, key by key. */
+
 export function mergePackageText(
   localText: string | null,
   remote: ConfigFileRecord,
@@ -637,16 +774,16 @@ export function mergePackageText(
   const baseDoc = base === null ? null : parseObject(base.content)
   const merged: JsonObject = { ...localDoc }
 
-  // dependencies: take remote-only/changed specs, keep local-only ones.
+  
   const localDeps = asJsonObject(localDoc.dependencies ?? null) ?? {}
   const remoteDeps = asJsonObject(remoteDoc.dependencies ?? null) ?? {}
   const baseDeps = baseDoc === null ? null : asJsonObject(baseDoc.dependencies ?? null) ?? {}
   const deps: JsonObject = { ...localDeps }
   for (const [name, spec] of Object.entries(remoteDeps)) {
     if (typeof spec === 'string' && isMachineLocalSpec(spec)) {
-      // The other device installed this from a local path; keep whatever this
-      // device has (usually the reproducible spec a plugin install wrote) and
-      // report the entry instead of writing a dangling path.
+      
+      
+      
       skipped.push({ name, spec })
       continue
     }
@@ -659,7 +796,7 @@ export function mergePackageText(
   }
   merged.dependencies = deps
 
-  // dsh.profile.bundles: union, remote order first for remote additions.
+  
   const localBundles = readBundles(localDoc)
   const remoteBundles = readBundles(remoteDoc)
   const bundles = [...localBundles]
@@ -689,21 +826,21 @@ function parseObject(text: string): JsonObject | null {
   }
 }
 
-/** Keep an entry id valid for a patch row. */
+
 function safeEntryId(value: string): string {
   const cleaned = value.replace(/[^A-Za-z0-9._:-]+/g, '-').replace(/^-+|-+$/g, '')
   return cleaned === '' ? `mcp-${Date.now()}` : cleaned
 }
 
-/** Exported for the settings page: a one-line destination description. */
+
 export function describeDestination(kind: string, destination: string): string {
   return `${kind}: ${sanitizeUrl(destination)}`
 }
 
-/** Exported for tests: the raw YAML of one inserted entry. */
+
 export function entryYaml(entry: { id: string; name: string; config: JsonObject }): string {
   return emitPatchEntry({ id: entry.id, name: entry.name, config: entry.config })
 }
 
-/** Re-exported so callers do not need to know the module layout. */
+
 export type { DshLoaderEntry }

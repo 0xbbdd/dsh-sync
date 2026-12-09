@@ -1,26 +1,17 @@
-/**
- * Agent tools.
- *
- * Every tool calls the same engine method the settings page calls — no
- * operation logic is duplicated here, and no tool builds a shell command.
- * Destructive work is two-phase for the model: without `confirm: true` a tool
- * returns the preview plan, and even with it the engine refuses unless the plan
- * was explicitly confirmed, so an agent cannot destroy data silently.
- * @module tools/tools
- */
+
 
 import { SyncError, errorMessage } from '../core/errors.js'
 import type { DshContext, DshDisposer } from '../dsh.js'
 import type { SyncEngine } from '../engine/index.js'
 import type { ConflictResolution, SectionId, SyncLogger } from '../types.js'
 
-/** Minimal content block shape the tool registry accepts. */
+
 interface TextContent {
   type: 'text'
   text: string
 }
 
-/** The structural tool definition `ctx.tools.register` accepts. */
+
 interface ToolDefinitionLike {
   name: string
   description: string
@@ -43,14 +34,14 @@ const SECTION_VALUES: readonly SectionId[] = [
   'mcp',
 ]
 
-/** Parameters shared by tools that can preview or execute. */
+
 const CONFIRM_PARAMETER = {
   type: 'boolean',
   description:
     'Execute for real. Omit or false to receive a preview plan first. A plan that removes something additionally needs `confirmDestructive: true`.',
 } as const
 
-/** Conflict resolution parameter schema. */
+
 const RESOLUTIONS_PARAMETER = {
   type: 'array',
   description: 'Decisions for the conflicts returned by a previous preview.',
@@ -66,39 +57,32 @@ const RESOLUTIONS_PARAMETER = {
   },
 } as const
 
-/** Render a JSON value as the model-facing text block. */
+
 function renderJson(_args: unknown, value: unknown): TextContent[] {
   return [{ type: 'text', text: JSON.stringify(value, null, 2) }]
 }
 
-/**
- * Project a tool result onto lossless JSON.
- *
- * The tool registry rejects a canonical value that is not lossless JSON, and
- * plans legitimately carry optional fields as explicit `undefined`. A JSON
- * round-trip drops exactly those keys; without it every preview tool would fail
- * at the boundary.
- */
+
 function lossless(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value ?? null))
 }
 
-/** Read a boolean argument. */
+
 function booleanArg(value: unknown): boolean | undefined {
   return typeof value === 'boolean' ? value : undefined
 }
 
-/** Read a string argument. */
+
 function stringArg(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
 }
 
-/** Read a number argument. */
+
 function numberArg(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
-/** Read conflict resolutions from unknown arguments. */
+
 function resolutionsArg(value: unknown): ConflictResolution[] | undefined {
   if (!Array.isArray(value)) return undefined
   const out: ConflictResolution[] = []
@@ -113,7 +97,7 @@ function resolutionsArg(value: unknown): ConflictResolution[] | undefined {
   return out.length === 0 ? undefined : out
 }
 
-/** Normalize a thrown error into a tool result rather than a tool crash. */
+
 function errorResult(error: unknown): Record<string, unknown> {
   if (error instanceof SyncError) {
     const details = error.details as { plan?: unknown } | undefined
@@ -131,7 +115,7 @@ function errorResult(error: unknown): Record<string, unknown> {
   return { ok: false, error: { code: 'internal', message: errorMessage(error) } }
 }
 
-/** Build the agent tools. */
+
 export function buildToolDefinitions(engine: SyncEngine): ToolDefinitionLike[] {
   return [
     {
@@ -381,7 +365,7 @@ export function buildToolDefinitions(engine: SyncEngine): ToolDefinitionLike[] {
   ]
 }
 
-/** Register every tool on the context; returns a disposer removing them. */
+
 export function registerTools(options: { ctx: DshContext; engine: SyncEngine; logger: SyncLogger }): DshDisposer {
   const tools = options.ctx.get('tools') as { register?: (definition: unknown) => DshDisposer } | undefined
   if (tools === undefined || typeof tools.register !== 'function') {

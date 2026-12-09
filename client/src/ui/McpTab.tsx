@@ -1,11 +1,4 @@
-/**
- * MCP tab: one card per synchronized MCP server.
- *
- * Only connection metadata is synchronized. Header and environment variable
- * *values* are secret material and never reach the page; the cards therefore
- * list names only, and the description says so.
- * @module ui/McpTab
- */
+
 
 import type { ReactElement } from 'react'
 import type { InventoryMcpRow } from '../../../src/http/api-types.js'
@@ -14,7 +7,7 @@ import { formatCount, installMethodLabelKey, transportLabelKey } from '../format
 import { mcpEndpoint, mcpEnvNames, mcpHeaderNames, mcpPackageLabel } from '../inventory'
 import { Badge, Banner, Button, Card, Empty, LinkButton, Loading } from './controls'
 
-/** Props for {@link McpTab}. */
+
 export interface McpTabProps {
   t: Translate
   rows: InventoryMcpRow[]
@@ -23,7 +16,7 @@ export interface McpTabProps {
   onRefresh: () => void
 }
 
-/** One server card. */
+
 function McpCard(props: { t: Translate; row: InventoryMcpRow }): ReactElement {
   const { t, row } = props
   const packageLabel = mcpPackageLabel(row)
@@ -90,7 +83,7 @@ function McpCard(props: { t: Translate; row: InventoryMcpRow }): ReactElement {
   )
 }
 
-/** Render the MCP tab. */
+
 export function McpTab(props: McpTabProps): ReactElement {
   const { t } = props
   return (

@@ -1,9 +1,4 @@
-/**
- * Tests for the typed Host client: URL, method, credentials, envelope parsing,
- * transport errors, cancellation, timeout, and the two-phase plan helper.
- *
- * The browser globals are stubbed, so no DOM is needed.
- */
+
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -19,13 +14,13 @@ import {
 import { API_PREFIX } from '../../src/http/api-types.js'
 import { makePlan } from './fixtures'
 
-/** Recorded `fetch` arguments. */
+
 interface FetchCall {
   url: string
   init: RequestInit
 }
 
-/** Build a `Response`-shaped object; only the members the client reads exist. */
+
 function fakeResponse(payload: unknown, status = 200, statusText = 'OK'): Response {
   return {
     ok: status >= 200 && status < 300,
@@ -38,7 +33,7 @@ function fakeResponse(payload: unknown, status = 200, statusText = 'OK'): Respon
   } as unknown as Response
 }
 
-/** Install a fetch stub that answers with `payload` and records its calls. */
+
 function stubFetch(payload: unknown, calls: FetchCall[] = []): FetchCall[] {
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     calls.push({ url: String(input), init: init ?? {} })
@@ -47,12 +42,12 @@ function stubFetch(payload: unknown, calls: FetchCall[] = []): FetchCall[] {
   return calls
 }
 
-/** Install a fetch stub whose promise rejects with `error`. */
+
 function stubFailingFetch(error: unknown): void {
   vi.stubGlobal('fetch', () => Promise.reject(error))
 }
 
-/** A fetch stub that never settles until its signal aborts. */
+
 function stubAbortableFetch(): void {
   vi.stubGlobal('fetch', (_input: RequestInfo | URL, init?: RequestInit) => {
     return new Promise<Response>((_resolve, reject) => {

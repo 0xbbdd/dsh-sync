@@ -1,8 +1,4 @@
-/**
- * Tests for the configuration form rules: secret masking, write-only secrets,
- * backend switching without data loss, profile invariants, and auto-sync
- * sanitization.
- */
+
 
 import { describe, expect, it } from 'vitest'
 import {
@@ -22,13 +18,12 @@ import {
   setDeviceName,
   setPassphraseEnvVar,
   setScope,
-  toggleProfile,
   passphraseEnvVarIssue,
 } from '../../client/src/config-form'
 import type { ConfigForm } from '../../client/src/config-form'
 import { makeConfigView } from './fixtures'
 
-/** A view whose secret fields are populated, as an unfixed Host would send them. */
+
 function viewWithSecrets() {
   const view = makeConfigView()
   return makeConfigView({
@@ -59,7 +54,7 @@ describe('createConfigForm', () => {
     expect(form.git.tokenEnvVar).toBe('GITHUB_TOKEN')
     expect(form.s3.accessKeyId).toBe('AKIAEXAMPLE')
     expect(form.s3.forcePathStyle).toBe(true)
-    expect(form.profiles).toEqual(['default', 'work'])
+    expect(form.profiles).toEqual(['default'])
     expect(form.scopes.secrets).toBe(false)
     expect(form.passphraseEnvVar).toBe('DSH_SYNC_PASSPHRASE')
     expect(form.deviceName).toBe('laptop')
@@ -81,7 +76,7 @@ describe('createConfigForm', () => {
   })
 })
 
-/** A view with a scoped exclusion list, for the copy test. */
+
 function viewWithScopes() {
   return makeConfigView()
 }
@@ -129,30 +124,6 @@ describe('field patches', () => {
   })
 })
 
-describe('profiles', () => {
-  const form = createConfigForm(makeConfigView())
-
-  it('never removes the active profile', () => {
-    expect(toggleProfile(form, 'default', 'default')).toBe(form)
-    expect(toggleProfile(form, 'default', 'default').profiles).toContain('default')
-  })
-
-  it('adds and removes other profiles', () => {
-    const removed = toggleProfile(form, 'work', 'default')
-    expect(removed.profiles).toEqual(['default'])
-    const added = toggleProfile(removed, 'work', 'default')
-    expect(added.profiles).toEqual(['default', 'work'])
-  })
-
-  it('always keeps the active profile in a non-empty list', () => {
-    const start: ConfigForm = { ...form, profiles: [] }
-    const next = toggleProfile(start, 'work', 'default').profiles
-    expect(next).toContain('default')
-    expect(next).not.toHaveLength(0)
-    expect(next.length).toBeLessThanOrEqual(2)
-  })
-})
-
 describe('buildSyncConfig', () => {
   const base = viewWithSecrets()
 
@@ -186,7 +157,7 @@ describe('buildSyncConfig', () => {
     const form = createConfigForm(base)
     const payload = buildSyncConfig(form, base)
     expect(payload.excluded.plugins).toEqual(['local:notes'])
-    expect(payload.profiles).toEqual(['default', 'work'])
+    expect(payload.profiles).toEqual(['default'])
   })
 
   it('falls back for a cleared device name and branch', () => {

@@ -1,14 +1,4 @@
-/**
- * Plugins tab: the synchronized plugin inventory, read-only plus an install-spec
- * check.
- *
- * Nothing here installs, removes, or uploads code: the product synchronizes
- * *what* is installed and *how to install it*; the plugin code itself stays on
- * the device that owns it. That contract is stated once at the top of the tab
- * and reflected in the "Restorable" column (a local-path plugin cannot be
- * rebuilt elsewhere).
- * @module ui/PluginsTab
- */
+
 
 import type { ReactElement } from 'react'
 import type { InventoryPluginRow, PluginInspectResponse } from '../../../src/http/api-types.js'
@@ -27,11 +17,11 @@ import {
   TextInput,
 } from './controls'
 
-/** Props for {@link PluginsTab}. */
+
 export interface PluginsTabProps {
   t: Translate
   rows: InventoryPluginRow[]
-  /** DeepSeek official/built-in bundles the Host excluded from `rows`. */
+  
   hiddenOfficial: number
   loading: boolean
   error: string | null
@@ -47,7 +37,7 @@ export interface PluginsTabProps {
   inspectError: string | null
 }
 
-/** One row of the inventory table. */
+
 function PluginRow(props: { t: Translate; row: InventoryPluginRow }): ReactElement {
   const { t, row } = props
   return (
@@ -86,7 +76,7 @@ function PluginRow(props: { t: Translate; row: InventoryPluginRow }): ReactEleme
   )
 }
 
-/** Render the plugins tab. */
+
 export function PluginsTab(props: PluginsTabProps): ReactElement {
   const { t } = props
   const visible = filterPlugins(props.rows, props.query)

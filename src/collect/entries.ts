@@ -1,25 +1,4 @@
-/**
- * Loader-entry reading and secret-safe projection.
- *
- * Two sources exist for the same information and this module treats them as
- * interchangeable:
- *
- *  1. `ctx.configEditor.entries()` — the Host's parsed view, which is the only
- *     source that carries an entry's *config*;
- *  2. the literal patch files, split with {@link splitPatch} — a fallback that
- *     recovers identity (`id`, `name`, `disabled`) when no Host service is
- *     mounted, but not config values, because this plugin never re-parses YAML.
- *
- * Everything returned from here has passed {@link splitSecrets}, so a secret
- * value can never reach a synchronized record: the collector's records are
- * built on top of these functions only.
- *
- * Raw `!!js` expressions are represented by the Loader as an object carrying a
- * `__jsExpr` property. The record shape is lossless JSON, so they are projected
- * into the string `!!js <expression>` on read and converted back into a
- * {@link RawExpression} by {@link entryConfigToYamlValue} on write.
- * @module collect/entries
- */
+
 
 import { splitPatch } from '../core/patch.js'
 import { sanitizeJson, asJsonObject, isJsonValue } from '../core/json.js'
@@ -28,71 +7,62 @@ import type { Emittable } from '../core/yaml.js'
 import { RawExpression } from '../core/yaml.js'
 import type { ConfigEntryRecord, JsonObject } from '../types.js'
 
-/** One entry exactly as read, before redaction. Internal to the collector. */
+
 export interface RawEntry {
-  /** Loader entry id (`id:` in the patch or the Host entry). */
+  
   id: string
-  /** Module/package name, when the entry names one. */
+  
   name?: string
-  /** Patch row id that declares the entry, when known. */
+  
   patchId?: string
-  /** Loader `disabled:` flag, when the entry sets one. */
+  
   disabled?: boolean
-  /** Raw configuration object; may still contain `__jsExpr` nodes. */
+  
   config: Record<string, unknown>
-  /** Where the entry was read from. */
+  
   source: 'config-editor' | 'patch'
 }
 
-/** Result of reading entries from whichever source is available. */
+
 export interface ReadEntriesResult {
   entries: RawEntry[]
   source: 'config-editor' | 'patch' | 'none'
   warnings: string[]
 }
 
-/** Options of {@link readRawEntries}. */
+
 export interface ReadEntriesOptions {
-  /** `ctx.configEditor`, feature-detected by the caller. */
+  
   configEditor?: unknown
-  /**
-   * Literal patch file texts, in layer order (home patch first, then the
-   * profile patch). Used only when the config editor is unavailable.
-   */
+  
   patchTexts?: readonly (string | null | undefined)[]
-  /** Logger-free warning sink; the caller owns logging. */
+  
   warnings?: string[]
 }
 
-/** Prefix marking a serialized `!!js` expression inside a record. */
+
 export const JS_EXPRESSION_PREFIX = '!!js '
 
-/** Whether a value is a non-array object (class instances included). */
+
 function isRecordObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-/** Read a trimmed non-empty string, or undefined. */
+
 function safeText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
   return trimmed === '' ? undefined : trimmed
 }
 
-/** Whether a raw value is the Loader's `!!js` expression node. */
+
 function isJsExpressionNode(value: unknown): value is { __jsExpr: string } {
   if (!isRecordObject(value)) return false
   const expression = (value as Record<string, unknown>)['__jsExpr']
   return typeof expression === 'string'
 }
 
-/**
- * Project Loader `!!js` nodes into `!!js <expression>` strings.
- *
- * The result stays lossless JSON (which a record must be) and is converted
- * back into a {@link RawExpression} by {@link entryConfigToYamlValue}, so a
- * value that was an expression stays an expression through a restore.
- */
+
 export function encodeJsExpressions(value: unknown): unknown {
   if (isJsExpressionNode(value)) return `${JS_EXPRESSION_PREFIX}${value.__jsExpr}`
   if (Array.isArray(value)) return value.map(item => encodeJsExpressions(item))
@@ -104,19 +74,12 @@ export function encodeJsExpressions(value: unknown): unknown {
   return out
 }
 
-/** Whether a string is a serialized `!!js` expression. */
+
 export function isJsExpressionString(value: unknown): value is string {
   return typeof value === 'string' && value.startsWith(JS_EXPRESSION_PREFIX)
 }
 
-/**
- * Convert a record's JSON config into a value the YAML emitter accepts.
- *
- * `!!js <expression>` strings become {@link RawExpression} (emitted verbatim) so
- * a restore writes the expression back instead of quoting it as a literal
- * string. Everything else must already be lossless JSON; non-JSON values are
- * dropped rather than guessed at.
- */
+
 export function entryConfigToYamlValue(config: JsonObject | null | undefined): { [key: string]: Emittable } {
   const out: { [key: string]: Emittable } = {}
   if (config === null || config === undefined) return out
@@ -127,7 +90,7 @@ export function entryConfigToYamlValue(config: JsonObject | null | undefined): {
   return out
 }
 
-/** Convert one lossless JSON value into an emittable value, or undefined to drop it. */
+
 export function jsonToEmittable(value: unknown, depth = 0): Emittable | undefined {
   if (depth > 64) return undefined
   if (value === null || typeof value === 'boolean') return value
@@ -156,13 +119,13 @@ export function jsonToEmittable(value: unknown, depth = 0): Emittable | undefine
   return undefined
 }
 
-/** Read entries from the Host config editor, defensively. */
+
 function entriesFromEditor(editor: unknown, warnings: string[]): RawEntry[] | null {
   if (!isRecordObject(editor)) return null
-  // `configuration()` is the authoritative view: it carries the effective
-  // config composed from the inherited layer and the profile override. The
-  // Loader entry objects returned by `entries()` expose their config through
-  // `options`, which is easy to miss and is handled below as a fallback.
+  
+  
+  
+  
   const composed = configurationEntries(editor, warnings)
   if (composed !== null) return composed
 
@@ -188,7 +151,7 @@ function entriesFromEditor(editor: unknown, warnings: string[]): RawEntry[] | nu
   return entries
 }
 
-/** Read the raw config of a plain Loader entry or its `options`. */
+
 function entryConfigValue(value: unknown): Record<string, unknown> {
   if (!isRecordObject(value)) return {}
   const record = value as Record<string, unknown>
@@ -197,7 +160,7 @@ function entryConfigValue(value: unknown): Record<string, unknown> {
   return isRecordObject(options.config) ? { ...(options.config as Record<string, unknown>) } : {}
 }
 
-/** Read `configEditor.configuration()`, or null when the service lacks it. */
+
 function configurationEntries(editor: unknown, warnings: string[]): RawEntry[] | null {
   const read = (editor as { configuration?: unknown }).configuration
   if (typeof read !== 'function') return null
@@ -221,7 +184,7 @@ function configurationEntries(editor: unknown, warnings: string[]): RawEntry[] |
   return entries.length > 0 ? entries : null
 }
 
-/** Read id/name/patchId/disabled from a Loader entry or its `options`. */
+
 function entryIdentity(value: unknown): Omit<RawEntry, 'config' | 'source'> | null {
   if (!isRecordObject(value)) return null
   const record = value as Record<string, unknown>
@@ -238,14 +201,7 @@ function entryIdentity(value: unknown): Omit<RawEntry, 'config' | 'source'> | nu
   return identity
 }
 
-/**
- * Merge the inherited layer with the profile override.
- *
- * Nested maps merge recursively because that is how a provider dictionary is
- * overridden: a profile that adds one provider must not erase the others
- * inherited from the bundle layer. Arrays and scalars replace, matching the
- * Loader's own composition.
- */
+
 function deepMergeConfig(
   base: Record<string, unknown>,
   patch: Record<string, unknown>,
@@ -258,13 +214,7 @@ function deepMergeConfig(
   return out
 }
 
-/**
- * Read entry identity from the literal patch files.
- *
- * This is the degraded path used when no `configEditor` is mounted: a patch
- * block's `id`, `name` and `disabled` are recoverable without re-parsing YAML,
- * but its configuration is not — that needs the Host's parsed view.
- */
+
 function entriesFromPatches(
   patchTexts: readonly (string | null | undefined)[],
   warnings: string[],
@@ -297,7 +247,7 @@ function entriesFromPatches(
   return entries
 }
 
-/** Read every entry from whichever source is available. */
+
 export function readRawEntries(options: ReadEntriesOptions = {}): ReadEntriesResult {
   const warnings = options.warnings ?? []
   const fromEditor = entriesFromEditor(options.configEditor, warnings)
@@ -311,14 +261,7 @@ export function readRawEntries(options: ReadEntriesOptions = {}): ReadEntriesRes
   return { entries: [], source: 'none', warnings }
 }
 
-/**
- * Recover the rows declared inside one `insert:` block.
- *
- * Nested rows are indented two or more spaces under the block; each starts with
- * `- id:` and may carry `name:` and `disabled:` on the lines that follow.
- * Beyond that this path claims nothing: the row's configuration lives in YAML
- * this module deliberately does not re-parse.
- */
+
 function insertRows(blockText: string): RawEntry[] {
   const rows: RawEntry[] = []
   let current: RawEntry | null = null
@@ -348,7 +291,7 @@ function insertRows(blockText: string): RawEntry[] {
   return rows
 }
 
-/** Merge entries that repeat the same id, keeping the later identity fields. */
+
 function dedupeRawEntries(entries: readonly RawEntry[]): RawEntry[] {
   const byId = new Map<string, RawEntry>()
   for (const entry of entries) {
@@ -370,24 +313,12 @@ function dedupeRawEntries(entries: readonly RawEntry[]): RawEntry[] {
   return [...byId.values()]
 }
 
-/**
- * Whether a free-form string carries an embedded credential.
- *
- * `splitSecrets` only sees *keys*, so a password baked into a URL
- * (`https://user:pass@host`) or a raw provider key pasted into a plain field
- * would otherwise reach a synchronized record. Detection reuses the module's
- * scrubber: if redacting the text changes it, the text contains credential
- * material. Over-redacting is the intended bias.
- */
+
 export function isCredentialBearingText(text: string): boolean {
   return redactText(text) !== text
 }
 
-/**
- * Mask one credential-bearing string while keeping as much of it usable as
- * possible: a URL loses its userinfo (the endpoint stays usable when the
- * server authenticates through headers), anything else becomes `***`.
- */
+
 function maskCredentialText(text: string): string {
   try {
     const url = new URL(text)
@@ -395,7 +326,7 @@ function maskCredentialText(text: string): string {
       url.username = ''
       url.password = ''
       const sanitized = url.toString()
-      // A remaining secret (a `?token=` query value) cannot be masked usefully.
+      
       return redactText(sanitized) === sanitized ? sanitized : '***'
     }
   } catch {
@@ -404,15 +335,7 @@ function maskCredentialText(text: string): string {
   return '***'
 }
 
-/**
- * Mask strings that embed a credential, recording every masked path.
- *
- * Masking (rather than deleting the key) keeps a mapping's *shape* — an MCP
- * `env` mapping keeps its variable names, which is all the MCP record is
- * allowed to publish — while the value itself never reaches a record. Consumers
- * that must not write a masked value back (plugin configuration) prune every
- * reported path before the value reaches a record.
- */
+
 function scrubCredentialValues(value: unknown, prefix: string, redacted: string[]): unknown {
   if (Array.isArray(value)) {
     return value.map((item, index) => {
@@ -447,18 +370,10 @@ function scrubCredentialValues(value: unknown, prefix: string, redacted: string[
   return out
 }
 
-/**
- * Keys whose mapping values are credential material by nature.
- *
- * `splitSecrets` drops such a key entirely when its value is non-empty, which
- * would erase the variable/header *names* an MCP record must publish. Nulling
- * the values first keeps the mapping's keys (a null is not a secret, so the key
- * survives) while the value never reaches a record. The paths are reported as
- * redacted so a consumer that would write values back can prune them.
- */
+
 const NAME_ONLY_MAPPING = /^(?:env|environment|envs|headers|headerMap)$/i
 
-/** Null out every value of a name-only mapping (`env`, `headers`). */
+
 function nullNameOnlyMappings(value: unknown, prefix: string, redacted: string[]): unknown {
   if (Array.isArray(value)) return value.map((item, index) => nullNameOnlyMappings(item, `${prefix}[${index}]`, redacted))
   if (value === null || typeof value !== 'object') return value
@@ -482,14 +397,7 @@ function nullNameOnlyMappings(value: unknown, prefix: string, redacted: string[]
   return out
 }
 
-/**
- * Project one raw entry into a secret-free {@link ConfigEntryRecord}.
- *
- * The configuration is first projected through {@link encodeJsExpressions}
- * (which keeps `!!js` values representable), then through `splitSecrets`, then
- * through `sanitizeJson`: the record is therefore lossless JSON and contains no
- * value the redaction rules consider secret.
- */
+
 export function toConfigEntryRecord(entry: RawEntry): ConfigEntryRecord {
   const encoded = encodeJsExpressions(entry.config)
   const asObject = isRecordObject(encoded) ? encoded : {}
@@ -511,7 +419,7 @@ export function toConfigEntryRecord(entry: RawEntry): ConfigEntryRecord {
   return record
 }
 
-/** Project every raw entry, dropping the ones whose id is unusable. */
+
 export function toConfigEntryRecords(entries: readonly RawEntry[], warnings: string[] = []): ConfigEntryRecord[] {
   const records: ConfigEntryRecord[] = []
   for (const entry of entries) {
@@ -524,7 +432,7 @@ export function toConfigEntryRecords(entries: readonly RawEntry[], warnings: str
   return records
 }
 
-/** A convenient single call for callers that only need records. */
+
 export function readEntryRecords(options: ReadEntriesOptions = {}): {
   entries: ConfigEntryRecord[]
   source: ReadEntriesResult['source']
@@ -535,7 +443,7 @@ export function readEntryRecords(options: ReadEntriesOptions = {}): {
   return { entries: toConfigEntryRecords(result.entries, warnings), source: result.source, warnings }
 }
 
-/** Whether a record's config carries a plain object under `key`. */
+
 export function configObject(record: ConfigEntryRecord, key: string): JsonObject | null {
   const value = record.config[key]
   if (!isJsonValue(value)) return null

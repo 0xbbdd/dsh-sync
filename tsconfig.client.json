@@ -9,7 +9,7 @@
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": []
+    "types": ["node"]
   },
   "include": ["client/src/**/*.ts", "client/src/**/*.tsx", "src/http/api-types.ts", "tests/client/**/*.ts", "tests/client/**/*.tsx"]
 }

@@ -1,10 +1,4 @@
-/**
- * Section comparison and plan building.
- *
- * This is the safety net for the one thing the product must never do: silently
- * overwrite work from another device. The matrix below is the specification of
- * "who wins" in every local/remote/baseline combination.
- */
+
 import { describe, expect, it } from 'vitest'
 import { buildPlan, changedFields, comparisonValue, localItemsFor, mergeItem, remoteItemsFor, tryAutoMerge } from '../../src/engine/sections.js'
 import type { AnyRemoteSection, JsonValue, SectionId } from '../../src/types.js'
@@ -12,7 +6,7 @@ import { SCHEMA_VERSION } from '../../src/types.js'
 import { sha256Json } from '../../src/core/hash.js'
 import { makeConfigFile, makeSnapshot } from '../helpers/snapshot.js'
 
-/** Build a remote section document from id → value. */
+
 function remoteSection<T extends JsonValue>(
   section: SectionId,
   items: Record<string, T>,
@@ -116,6 +110,37 @@ describe('mergeItem', () => {
     expect(merge.take).toBe('none')
     expect(merge.conflict).toBe(false)
   })
+
+  it('conflicts when a remote tombstone races a local edit', () => {
+    const pluginSnapshot = makeSnapshot({ plugins: [{ id: 'pkg-a', name: 'pkg-a', version: '1.0.0' }] })
+    const pluginLocal = local('plugins', pluginSnapshot, 'pkg-a')!
+    const baseValue = pluginLocal.value
+    const localValue = { ...(baseValue as object), enabled: false } as unknown as JsonValue
+    const localEdit = { ...pluginLocal, value: localValue, hash: sha256Json(comparisonValue('plugins', localValue)) }
+    const remoteDoc = remoteSection('plugins', { 'pkg-a': baseValue }, ['pkg-a'])
+    const merge = mergeItem(
+      'plugins',
+      localEdit,
+      remote('plugins', remoteDoc, 'pkg-a'),
+      { hash: sha256Json(comparisonValue('plugins', baseValue)), value: baseValue },
+    )
+    expect(merge.conflict).toBe(true)
+    expect(merge.fields).toContain('enabled')
+  })
+
+  it('conflicts when a local deletion races a remote edit', () => {
+    const baseValue = localItem!.value
+    const remoteValue = { ...(baseValue as object), models: ['m2'] } as unknown as JsonValue
+    const remoteDoc = remoteSection('providers', { tflow: remoteValue })
+    const merge = mergeItem(
+      'providers',
+      undefined,
+      remote('providers', remoteDoc, 'tflow'),
+      { hash: sha256Json(comparisonValue('providers', baseValue)), value: baseValue },
+    )
+    expect(merge.conflict).toBe(true)
+    expect(merge.fields).toContain('models')
+  })
 })
 
 describe('tryAutoMerge (patch documents)', () => {
@@ -136,6 +161,23 @@ describe('tryAutoMerge (patch documents)', () => {
       'dsh-config',
       localFile as unknown as JsonValue,
       remoteFile as unknown as JsonValue,
+      base as unknown as JsonValue,
+    ) as unknown as { content: string }
+    expect(merged).not.toBeNull()
+    expect(merged.content).toContain('v: 2')
+    expect(merged.content).toContain('v: 3')
+  })
+
+  it('merges edits to different rows of the same insert block', () => {
+    const content = (a: string, b: string): string =>
+      `- insert:\n  - id: a\n    name: pkg-a\n    config:\n      v: ${a}\n  - id: b\n    name: pkg-b\n    config:\n      v: ${b}\n`
+    const base = makeConfigFile({ path: 'p/cordis.patch.yml', content: content('1', '1') })
+    const localFile = makeConfigFile({ path: base.path, content: content('2', '1') })
+    const remote = makeConfigFile({ path: base.path, content: content('1', '3') })
+    const merged = tryAutoMerge(
+      'dsh-config',
+      localFile as unknown as JsonValue,
+      remote as unknown as JsonValue,
       base as unknown as JsonValue,
     ) as unknown as { content: string }
     expect(merged).not.toBeNull()
@@ -264,8 +306,73 @@ describe('buildPlan', () => {
     expect(install?.value).toBeDefined()
   })
 
+  it('carries the plugin package name on a remove-plugin action', () => {
+    const displaySnapshot = makeSnapshot({
+      plugins: [{ id: 'pkg-title', name: 'pkg-title', displayName: 'Package Title', version: '1.0.0' }],
+    })
+    const value = local('plugins', displaySnapshot, 'pkg-title')!.value
+    const remoteDoc = remoteSection('plugins', { 'pkg-title': value }, ['pkg-title'])
+    const plan = buildPlan({
+      direction: 'pull',
+      profile: 'desktop',
+      snapshot: displaySnapshot,
+      remote: new Map([['plugins', remoteDoc]]),
+      baseline: {
+        plugins: { 'pkg-title': { hash: sha256Json(comparisonValue('plugins', value)), value } },
+      },
+      enabled,
+      excluded,
+      resolutions: [],
+    })
+    const removal = plan.actions.find(action => action.kind === 'remove-plugin')
+    expect(removal?.name).toBe('Package Title')
+    expect((removal?.value as { name?: string } | undefined)?.name).toBe('pkg-title')
+  })
+
+  it('records a tombstone when a delete/modify conflict is resolved locally', () => {
+    const baseValue = { id: 'gone', entryId: 'llm', models: ['m1'] } as unknown as JsonValue
+    const remoteValue = { id: 'gone', entryId: 'llm', models: ['m2'] } as unknown as JsonValue
+    const remoteDoc = remoteSection('providers', { gone: remoteValue })
+    const plan = buildPlan({
+      direction: 'two-way',
+      profile: 'desktop',
+      snapshot,
+      remote: new Map([['providers', remoteDoc]]),
+      baseline: {
+        providers: { gone: { hash: sha256Json(comparisonValue('providers', baseValue)), value: baseValue } },
+      },
+      enabled,
+      excluded,
+      resolutions: [{ section: 'providers', id: 'gone', choice: 'local' }],
+    })
+    expect(plan.conflicts).toHaveLength(0)
+    const removal = plan.actions.find(action => action.kind === 'remove-remote-item')
+    expect(removal?.destructive).toBe(true)
+  })
+
+  it('plans a local removal for a non-plugin tombstone', () => {
+    const providerSnapshot = makeSnapshot({ providers: [{ id: 'gone', displayName: 'gone', models: ['m1'] }] })
+    const baseValue = local('providers', providerSnapshot, 'gone')!.value
+    const remoteDoc = remoteSection('providers', { gone: baseValue }, ['gone'])
+    const plan = buildPlan({
+      direction: 'pull',
+      profile: 'desktop',
+      snapshot: providerSnapshot,
+      remote: new Map([['providers', remoteDoc]]),
+      baseline: {
+        providers: { gone: { hash: sha256Json(comparisonValue('providers', baseValue)), value: baseValue } },
+      },
+      enabled,
+      excluded,
+      resolutions: [],
+    })
+    const removal = plan.actions.find(action => action.kind === 'remove-local-item')
+    expect(removal?.destructive).toBe(true)
+    expect(removal?.section).toBe('providers')
+  })
+
   it('keeps a destructive removal out of the actions until it is confirmed', () => {
-    // Local plugin was removed since the baseline; the store still has it.
+    
     const baseValue = {
       id: 'pkg-gone',
       name: 'pkg-gone',
@@ -286,7 +393,7 @@ describe('buildPlan', () => {
       profile: 'desktop',
       snapshot,
       remote: new Map([['plugins', remoteDoc]]),
-      baseline: { plugins: { 'pkg-gone': { hash: sha256Json(baseValue), value: baseValue } } },
+      baseline: { plugins: { 'pkg-gone': { hash: sha256Json(comparisonValue('plugins', baseValue)), value: baseValue } } },
       enabled,
       excluded,
       resolutions: [],

@@ -1,10 +1,4 @@
-/**
- * Patch-file surgery and YAML emitting.
- *
- * These two modules are what make a cross-device restore safe: blocks that the
- * remote did not touch must come back byte for byte, including comments and
- * `!!js` expressions that a YAML round-trip would flatten.
- */
+
 import { describe, expect, it } from 'vitest'
 import { mergePatch, patchEntryIds, preserveMaskedValues, removeBlock, splitPatch, upsertBlock } from '../../src/core/patch.js'
 import { maskYamlSecrets } from '../../src/core/redact.js'
@@ -72,7 +66,7 @@ describe('mergePatch', () => {
 `
     const result = mergePatch(LOCAL, remote, { takeIds: ['ui-chat'] })
     expect(result.text).toContain('transcriptView: compact')
-    // The untouched local entry keeps its comment and its value.
+    
     expect(result.text).toContain('# keep this comment')
     expect(result.text).toContain('apiKeyEnv: TFLOW_API_KEY')
     expect(result.text).not.toContain('webdav-sync')
@@ -193,11 +187,11 @@ describe('secret masking of configuration text', () => {
     expect(text).toContain('Authorization: "***"')
     expect(text).not.toContain('hunter2-plain')
     expect(text).not.toContain('sk-live-abcdefghijkl')
-    // A reference-shaped value and a benign field are untouched.
+    
     expect(text).toContain('tokenEnv: DAV_TOKEN')
     expect(text).toContain('remoteUrl: http://example/dav')
     expect(masked.map(item => item.key).sort()).toEqual(['Authorization', 'password'])
-    // The masked text is still a mergeable patch document.
+    
     expect(splitPatch(text).blocks).toHaveLength(1)
   })
 
@@ -225,5 +219,68 @@ describe('secret masking of configuration text', () => {
     const ambiguous = `${patch.replace('hunter2-plain', 'first')}\n- id: other\n  config:\n    sync:\n      password: second\n`
     const result = preserveMaskedValues(ambiguous, remoteMasked)
     expect(result.unresolved).toContain('password')
+  })
+})
+
+describe('mergePatch with nested insert rows', () => {
+  const LOCAL_INSERT = `- insert:
+  - id: a
+    name: pkg-a
+    config:
+      timeout: 1
+  - id: b
+    name: pkg-b
+`
+  const REMOTE_INSERT = `- insert:
+  - id: a
+    name: pkg-a
+    config:
+      timeout: 2
+  - id: b
+    name: pkg-b
+`
+
+  it('replaces only the nested row it is told to take', () => {
+    const result = mergePatch(LOCAL_INSERT, REMOTE_INSERT, { takeIds: ['a'] })
+    expect(result.text).toContain('timeout: 2')
+    expect(result.text).toContain('id: b')
+    expect(result.changedIds).toEqual(['a'])
+  })
+
+  it('adds a remote-only nested row into the existing insert block', () => {
+    const remote = REMOTE_INSERT.replace('  - id: b\n    name: pkg-b\n', '  - id: b\n    name: pkg-b\n  - id: c\n    name: pkg-c\n')
+    const result = mergePatch(LOCAL_INSERT, remote, { takeIds: ['c'] })
+    expect(result.text).toContain('id: c')
+    expect(result.text.match(/- insert:/g)).toHaveLength(1)
+    expect(result.addedIds).toEqual(['c'])
+  })
+
+  it('removes one nested row and keeps its siblings', () => {
+    const result = removeBlock(LOCAL_INSERT, 'a')
+    expect(result).not.toContain('id: a')
+    expect(result).toContain('id: b')
+  })
+
+  it('appends an insert block when the local patch has none', () => {
+    const result = mergePatch('# local only\n', REMOTE_INSERT, { takeIds: ['a', 'b'] })
+    expect(result.text).toContain('- insert:')
+    expect(result.text).toContain('id: a')
+    expect(result.text).toContain('id: b')
+  })
+
+  it('copies only the requested rows from an incoming insert block', () => {
+    const result = mergePatch('# local only\n', REMOTE_INSERT, { takeIds: ['a'] })
+    expect(result.text).toContain('id: a')
+    expect(result.text).not.toContain('id: b')
+  })
+})
+
+describe('upsertBlock with a nested insert row', () => {
+  it('replaces the row in place instead of flattening the insert block', () => {
+    const local = `- insert:\n  - id: a\n    name: pkg-a\n  - id: b\n    name: pkg-b\n`
+    const result = upsertBlock(local, 'a', { id: 'a', name: 'pkg-a', config: { v: 2 } })
+    expect(result.match(/- insert:/g)).toHaveLength(1)
+    expect(result).toContain('- id: a\n    name: pkg-a\n    config:')
+    expect(result).toContain('id: b')
   })
 })

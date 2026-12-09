@@ -1,12 +1,4 @@
-/**
- * Turning a local `link:` plugin into a GitHub-restorable install spec.
- *
- * A plugin installed from a directory is normally not restorable on another
- * device. When that directory is a clean checkout of a single-package GitHub
- * repository with its built entry point committed and its HEAD pushed, it
- * effectively *is* installable — so the inventory records
- * `github:owner/repo#<commit>` instead of "a directory on my machine".
- */
+
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -37,7 +29,7 @@ interface RepoOptions {
   withLib?: boolean
 }
 
-/** Create a repo with an initial commit, a bare remote and a push. */
+
 async function makeRepo(options: RepoOptions = {}): Promise<{ repo: string; bare: string; commit: string }> {
   const root = await mkdtemp(join(tmpdir(), 'plugin-checkout-'))
   roots.push(root)
@@ -100,7 +92,7 @@ describe('inspectCheckout', () => {
     expect(facts?.hasMain).toBe(true)
     expect(facts?.rootPackage).toBe(true)
     expect(facts?.relativeDir).toBe('')
-    // The local remote is a file path, so there are no GitHub coordinates.
+    
     expect(facts?.github).toBeNull()
   })
 
@@ -131,8 +123,8 @@ describe('inspectCheckout', () => {
 describe('resolveRestorableCheckout', () => {
   it('produces a pinned github spec for a clean, pushed, single-package checkout', async () => {
     const { repo, commit } = await makeRepo()
-    // Point origin at a GitHub URL after the push, so the whole chain
-    // (remote parse included) is exercised without any network access.
+    
+    
     await git(repo, ['remote', 'set-url', 'origin', 'https://github.com/alfredhuang211/demo-plugin.git'])
     const spec = await resolveRestorableCheckout('demo-plugin', repo)
     expect(spec).toEqual({
@@ -142,8 +134,8 @@ describe('resolveRestorableCheckout', () => {
   })
 
   it('uses pnpm path: selector for a package inside a monorepo', async () => {
-    // A workspace repo: root package is private and different, the plugin lives
-    // in packages/<name> with its built entry point committed.
+    
+    
     const root = await mkdtemp(join(tmpdir(), 'plugin-checkout-'))
     roots.push(root)
     const repo = join(root, 'mono')
@@ -180,8 +172,8 @@ describe('resolveRestorableCheckout', () => {
   })
 
   it('picks the remote that carries HEAD when origin is an upstream without it', async () => {
-    // The common shape of a personal fork: origin = upstream (the commit was
-    // never pushed there), a second remote = the user's own repository.
+    
+    
     const { repo, commit: firstCommit } = await makeRepo()
     await writeFile(join(repo, 'CHANGELOG.md'), 'x\n', 'utf8')
     await git(repo, ['add', '-A'])
@@ -192,9 +184,9 @@ describe('resolveRestorableCheckout', () => {
     await git(repo, ['init', '--bare', '-b', 'main', mine])
     await git(repo, ['remote', 'add', 'mine', mine])
     await git(repo, ['push', 'mine', 'main'])
-    // Point the personal remote at the GitHub URL (the bare path stays the transport).
+    
     await git(repo, ['remote', 'set-url', 'mine', 'https://github.com/alfredhuang211/demo-plugin.git'])
-    // `origin` still tracks the first commit only.
+    
     expect(firstCommit).not.toBe(second)
 
     const facts = await inspectCheckout(repo, { packageName: 'demo-plugin' })

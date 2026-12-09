@@ -1,10 +1,4 @@
-/**
- * Collector tests: DSH configuration files, entries, providers and the
- * end-to-end snapshot.
- *
- * Every test builds its own throwaway DSH home, so the suite is offline and
- * independent of the machine it runs on.
- */
+
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { createFakeDsh, createRecordingLogger, fakeEditorEntries, type FakeDsh } from '../integration/fake-dsh.js'
@@ -30,13 +24,13 @@ afterEach(async () => {
   }
 })
 
-/** Remember a fake home so the suite cleans it up. */
+
 function track(home: FakeDsh): FakeDsh {
   homes.push(home)
   return home
 }
 
-/** A complete device identity for snapshot assertions. */
+
 const DEVICE: DeviceInfo = {
   id: 'device-1',
   name: 'Test Device',
@@ -150,13 +144,13 @@ describe('collectDshConfig', () => {
 
     const result = await collectDshConfig({ dshHome: home.root, profilesRoot: home.profilesRoot, profile: 'desktop' })
 
-    // The value never enters the record: the key stays, the secret does not.
+    
     const content = result.record.files[1]?.content ?? ''
     expect(content).toContain('password:')
     expect(content).toContain('***')
     expect(content).not.toContain('hunter2-plain')
     expect(content).toContain('dsh-webdav-sync')
-    // The digest covers the masked text, so two devices agree on it.
+    
     expect(result.record.files[1]?.sha256).toBe(sha256Text(content))
     const warning = result.record.warnings.find(message => message.includes('已用 *** 标记'))
     expect(warning).toBeDefined()
@@ -203,7 +197,7 @@ describe('collectDshConfig', () => {
                 password: 'hunter2-not-on-the-wire',
                 username: 'alice',
               },
-              // A raw key pasted into an innocuous-looking field.
+              
               note: 'token sk-embedded-secret-value-12345678',
             },
           },
@@ -221,7 +215,7 @@ describe('collectDshConfig', () => {
 
     expect(result.entriesSource).toBe('config-editor')
     const serialized = JSON.stringify(result.record)
-    // No secret value of any shape reaches the record.
+    
     for (const secret of ['sk-live-secret-value', 'hunter2-not-on-the-wire', 'sk-embedded-secret-value-12345678']) {
       expect(serialized).not.toContain(secret)
     }
@@ -233,10 +227,10 @@ describe('collectDshConfig', () => {
     expect(llm?.redacted).toContain('providers.tflow.apiKey')
     const webdav = result.record.entries.find(entry => entry.id === 'webdav-sync')
     expect(webdav?.redacted).toContain('sync.password')
-    // The embedded key in a plain string was masked, and the path reported.
+    
     expect(webdav?.config['note']).toBe('***')
     expect(webdav?.redacted).toContain('note')
-    // Non-secret values stay.
+    
     const sync = webdav?.config['sync'] as Record<string, unknown>
     expect(sync['username']).toBe('alice')
     expect(sync['remoteUrl']).toBe('https://dav.example.com/dsh')
@@ -244,7 +238,7 @@ describe('collectDshConfig', () => {
 })
 
 describe('collectProviders', () => {
-  /** Build a ConfigEntryRecord literal for the provider normalizer. */
+  
   function entry(id: string, config: JsonObject, name?: string): ConfigEntryRecord {
     const record: ConfigEntryRecord = { id, config, redacted: [] }
     if (name !== undefined) record.name = name
@@ -286,8 +280,9 @@ describe('collectProviders', () => {
     expect(provider?.baseURL).toBe('https://api.tflow.example')
     expect(provider?.apiKeyEnv).toBe('TFLOW_API_KEY')
     expect(provider?.models).toEqual(['a', 'b'])
-    // Header values are credential material by nature, so only other extras
-    // survive; the provider keeps no header mapping at all.
+    expect(provider?.modelDefinitions).toEqual([{ id: 'a', name: 'A' }, { id: 'b' }])
+    
+    
     expect(provider?.extra).toEqual({ timeoutMs: 45000 })
     expect(result.defaultModel).toEqual({ provider: 'tflow', model: 'a', entryId: 'agent-default-model' })
     expect(result.warnings).toEqual([])
@@ -310,8 +305,8 @@ describe('collectProviders', () => {
     const provider = result.providers[0]
     expect(provider?.id).toBe('deepseek-official')
     expect(provider?.models).toEqual(['deepseek-chat'])
-    // The credential is inside the URL userinfo, so it is stripped while the
-    // endpoint itself survives.
+    
+    
     expect(provider?.baseURL).not.toContain('pass')
     expect(provider?.baseURL).not.toContain('***')
     expect(provider?.baseURL).toMatch(/^https:\/\/api\.deepseek\.com\/?$/)
@@ -379,7 +374,7 @@ describe('createSnapshotCollector', () => {
     expect(snapshot.pluginConfigs).toEqual([])
     expect(snapshot.mcp.map(server => server.id)).toEqual(['mcp:git'])
 
-    // A record carries the *name* of the credential, never a value.
+    
     expect(snapshot.providers[0]?.apiKeyEnv).toBe('TFLOW_API_KEY')
     expect(JSON.stringify(snapshot)).not.toContain('sk-')
 

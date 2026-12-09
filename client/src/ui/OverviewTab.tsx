@@ -1,11 +1,4 @@
-/**
- * Overview tab: the health of the whole synchronization in one screen.
- *
- * It answers four questions without a click: which backend and destination are
- * configured, how this device compares with the store (state pill and counts),
- * which section is behind or blocked, and what the last operation did.
- * @module ui/OverviewTab
- */
+
 
 import type { ReactElement } from 'react'
 import type { SectionStatus, StatusView } from '../../../src/types.js'
@@ -23,7 +16,7 @@ import {
 } from '../format'
 import { Badge, Banner, Button, Card, Empty, KeyValue, LinkButton, Loading } from './controls'
 
-/** Props for {@link OverviewTab}. */
+
 export interface OverviewTabProps {
   t: Translate
   status: StatusView | null
@@ -36,7 +29,7 @@ export interface OverviewTabProps {
   onGoSync: () => void
 }
 
-/** One section card: switch state, counts, and last update. */
+
 function SectionCard(props: { t: Translate; section: SectionStatus }): ReactElement {
   const { t, section } = props
   const name = t(sectionLabelKey(section.section))
@@ -86,7 +79,7 @@ function SectionCard(props: { t: Translate; section: SectionStatus }): ReactElem
   )
 }
 
-/** Render the overview tab. */
+
 export function OverviewTab(props: OverviewTabProps): ReactElement {
   const { t, status } = props
 

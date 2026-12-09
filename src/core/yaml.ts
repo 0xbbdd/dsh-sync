@@ -1,19 +1,6 @@
-/**
- * A minimal YAML emitter for lossless JSON, plus a raw-expression escape.
- *
- * This plugin never re-serializes a whole DSH configuration file — that would
- * destroy comments, ordering and `!!js` expressions. It does need to *emit* one
- * new Loader entry (an MCP server, a provider override, a third-party plugin
- * row) that the local profile does not have yet, and for that a small, exact
- * block-style emitter is enough.
- *
- * Only the value shapes a Loader config can hold are supported: maps, lists,
- * strings, finite numbers, booleans and null. Anything else is a programming
- * error and throws instead of being guessed at.
- * @module core/yaml
- */
 
-/** A value that must be emitted verbatim (a `!!js` expression). */
+
+
 export class RawExpression {
   readonly text: string
 
@@ -22,7 +9,7 @@ export class RawExpression {
   }
 }
 
-/** Value shapes this emitter accepts. */
+
 export type Emittable =
   | RawExpression
   | string
@@ -32,10 +19,10 @@ export type Emittable =
   | Emittable[]
   | { [key: string]: Emittable }
 
-/** Indentation unit. DSH patch files use two spaces. */
+
 const INDENT = '  '
 
-/** Emit one block-style YAML document body (no trailing newline). */
+
 export function emitYaml(value: Emittable, baseIndent = 0): string {
   const lines: string[] = []
   if (isPlainMap(value)) {
@@ -48,7 +35,7 @@ export function emitYaml(value: Emittable, baseIndent = 0): string {
   return lines.join('\n')
 }
 
-/** Emit one patch entry (`- id: ...` block) without a trailing newline. */
+
 export function emitPatchEntry(entry: { [key: string]: Emittable }): string {
   const lines: string[] = []
   emitList([entry], 0, lines)
@@ -111,14 +98,14 @@ function emitList(list: Emittable[], indent: number, lines: string[]): void {
   }
 }
 
-/** Inline representation for a leaf or an empty collection. */
+
 function inline(value: Emittable): string {
   if (Array.isArray(value)) return '[]'
   if (isPlainMap(value)) return '{}'
   return scalar(value)
 }
 
-/** A plain scalar or a raw expression. */
+
 function scalar(value: Emittable): string {
   if (value instanceof RawExpression) return value.text
   if (value === null) return 'null'
@@ -131,7 +118,7 @@ function scalar(value: Emittable): string {
   return quote(value)
 }
 
-/** Quote a string only when a plain scalar would be misread. */
+
 function quote(value: string): string {
   if (value === '') return "''"
   const needsQuotes =
@@ -146,7 +133,7 @@ function quote(value: string): string {
   return `'${value.replace(/'/g, "''")}'`
 }
 
-/** Format a mapping key, quoting it when it is not a plain identifier. */
+
 function formatKey(key: string): string {
   if (/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(key)) return key
   return quote(key)

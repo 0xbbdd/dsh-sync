@@ -1,10 +1,4 @@
-/**
- * The plugin inventory lists post-installed plugins only.
- *
- * DeepSeek's built-in bundles are not something a user installs or
- * synchronizes; showing them would bury the few plugins a user actually added
- * and imply they travel between devices. They are excluded and only counted.
- */
+
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -84,7 +78,7 @@ describe('plugin inventory', () => {
     const inventory = await engine.inventory()
     expect(inventory.plugins.map(plugin => plugin.name)).toEqual(['dsh-context', 'dsh-codex-session', 'my-plugin'])
     expect(inventory.hiddenOfficialPlugins).toBe(2)
-    // The official bundles are gone from the list, not silently mixed in.
+    
     expect(inventory.plugins.some(plugin => plugin.builtIn)).toBe(false)
     expect(inventory.plugins.some(plugin => plugin.origin === 'official')).toBe(false)
   })

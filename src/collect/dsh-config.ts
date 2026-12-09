@@ -1,21 +1,4 @@
-/**
- * DSH configuration collection.
- *
- * A profile's configuration is captured as the *literal text* of the files the
- * Loader composes — the home patch, the profile patch, `cordis.yml` and the
- * profile `package.json` — plus the parsed, secret-free entries for the engine
- * to compare. The file text is the write path: a restore merges patch blocks
- * verbatim, so comments, ordering and `!!js` expressions survive a round trip
- * that re-serializing YAML would destroy.
- *
- * The parsed entries come from `ctx.configEditor` when the Host exposes it and
- * from {@link splitPatch} otherwise; the fallback recovers identity only, since
- * this plugin does not carry a YAML parser for patch files.
- *
- * Nothing here throws on a bad file: an unreadable or unparsable file becomes a
- * warning and the rest of the snapshot is still produced.
- * @module collect/dsh-config
- */
+
 
 import { join, resolve } from 'node:path'
 import {
@@ -40,59 +23,59 @@ import type {
 } from '../types.js'
 import { readRawEntries, toConfigEntryRecords } from './entries.js'
 
-/** Conservative profile-name validation; also blocks path traversal. */
+
 const SAFE_PROFILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
-/** One configuration file the collector knows how to locate. */
+
 interface ConfigFileTarget {
   kind: ConfigFileKind
-  /** Path relative to the DSH home, using `/`. */
+  
   relativePath: string
-  /** Absolute path on disk. */
+  
   absolutePath: string
-  /** Whether a missing file is worth a warning (the home patch is optional). */
+  
   warnWhenMissing: boolean
 }
 
-/** Facts read out of the profile `package.json`. */
+
 export interface ProfilePackageFacts {
-  /** Dependency name → specifier. */
+  
   dependencies: Record<string, string>
-  /** Bundle names selected by the profile, in declared order. */
+  
   bundles: string[]
 }
 
-/** Options of {@link collectDshConfig}. */
+
 export interface DshConfigReadOptions {
-  /** Absolute DSH home (`$DSH_HOME` or `~/.dsh`). */
+  
   dshHome: string
-  /** `<dshHome>/profiles`; defaults to `join(dshHome, 'profiles')`. */
+  
   profilesRoot?: string
-  /** Profile name (`desktop`). */
+  
   profile: string
-  /** `ctx.configEditor`, feature-detected by the caller. */
+  
   configEditor?: unknown
-  /** Logger for non-fatal problems; never receives configuration values. */
+  
   logger?: SyncLogger
-  /** Aborted when the caller cancels collection. */
+  
   signal?: AbortSignal
 }
 
-/** Everything one profile's configuration read produced. */
+
 export interface DshConfigReadResult {
-  /** The `dsh-config` section value. */
+  
   record: DshConfigRecord
-  /** Absolute profile directory, or null when it cannot be resolved safely. */
+  
   profileDir: string | null
-  /** Profile dependency map, also mirrored into `record.dependencies`. */
+  
   dependencies: Record<string, string>
-  /** Bundle names, also mirrored into `record.bundles`. */
+  
   bundles: string[]
-  /** Where the parsed entries came from. */
+  
   entriesSource: 'config-editor' | 'patch' | 'none'
 }
 
-/** Normalize a dependency map from untrusted JSON. */
+
 function normalizeDependencies(value: unknown): Record<string, string> {
   const dependencies: Record<string, string> = {}
   const record = asJsonObject(value)
@@ -107,7 +90,7 @@ function normalizeDependencies(value: unknown): Record<string, string> {
   return dependencies
 }
 
-/** Collect the bundle names a profile manifest declares under `dsh`. */
+
 function normalizeBundles(value: unknown): string[] {
   const out: string[] = []
   const push = (item: unknown): void => {
@@ -133,7 +116,7 @@ function normalizeBundles(value: unknown): string[] {
   return out
 }
 
-/** Parse the text of a profile `package.json`; null when unusable. */
+
 export function parseProfilePackage(text: string): ProfilePackageFacts | null {
   const parsed = parseJson<unknown>(text)
   const record = asJsonObject(parsed)
@@ -144,7 +127,7 @@ export function parseProfilePackage(text: string): ProfilePackageFacts | null {
   }
 }
 
-/** Resolve the profile directory, refusing a name that could escape the home. */
+
 function resolveProfileDir(dshHome: string, profilesRoot: string, profile: string): string | null {
   const name = profile.trim()
   if (name === '' || !SAFE_PROFILE_NAME.test(name)) return null
@@ -153,7 +136,7 @@ function resolveProfileDir(dshHome: string, profilesRoot: string, profile: strin
   return dir
 }
 
-/** Build the list of files to read for one profile. */
+
 function configFileTargets(dshHome: string, profile: string, profileDir: string | null): ConfigFileTarget[] {
   const targets: ConfigFileTarget[] = [
     {
@@ -188,15 +171,7 @@ function configFileTargets(dshHome: string, profile: string, profileDir: string 
   return targets
 }
 
-/**
- * Report files whose literal text appears to carry a plaintext credential.
- *
- * The record keeps the file text verbatim — that is what makes a restore
- * reproduce the user's configuration — so a credential the user hardcoded
- * there would otherwise reach the store without any signal. The warning names
- * the file and line numbers only: never the value, which is exactly the thing
- * being reported.
- */
+
 function scanForPlaintextCredentials(target: ConfigFileTarget, content: string, warnings: string[]): void {
   const lines = content.split('\n')
   const hits: number[] = []
@@ -213,15 +188,7 @@ function scanForPlaintextCredentials(target: ConfigFileTarget, content: string, 
   )
 }
 
-/**
- * Turn a file's literal text into a {@link ConfigFileRecord}.
- *
- * Patch files pass through {@link maskYamlSecrets} first: their text is
- * synchronized verbatim, so a credential the user hardcoded in one would
- * otherwise be uploaded in the clear. Masking keeps the document shape (and
- * therefore a faithful per-entry merge) while the value itself stays on this
- * device; a restore puts the local value back under the mask.
- */
+
 function toFileRecord(target: ConfigFileTarget, content: string, warnings: string[]): ConfigFileRecord {
   let text = content
   if (target.kind === 'home-patch' || target.kind === 'profile-patch') {
@@ -243,13 +210,7 @@ function toFileRecord(target: ConfigFileTarget, content: string, warnings: strin
   }
 }
 
-/**
- * Read one profile's whole DSH configuration.
- *
- * The result always has a valid {@link DshConfigRecord}: unreadable files,
- * an unsafe profile name or a malformed `package.json` are reported through
- * `record.warnings` instead of failing the collection.
- */
+
 export async function collectDshConfig(options: DshConfigReadOptions): Promise<DshConfigReadResult> {
   const warnings: string[] = []
   const dshHome = resolve(options.dshHome)
@@ -296,8 +257,8 @@ export async function collectDshConfig(options: DshConfigReadOptions): Promise<D
     if (target.kind !== 'profile-cordis') scanForPlaintextCredentials(target, text, warnings)
   }
 
-  // Bundles and dependencies come from the profile manifest; both are needed by
-  // the plugin inventory even when this section is not being synchronized.
+  
+  
   let dependencies: Record<string, string> = {}
   let bundles: string[] = []
   const packageText = contents.get('profile-package')
@@ -313,8 +274,8 @@ export async function collectDshConfig(options: DshConfigReadOptions): Promise<D
 
   throwIfAborted(options.signal)
 
-  // The config editor is the only source of parsed config values; the literal
-  // patch files are the fallback source of entry identity.
+  
+  
   const read = readRawEntries({
     configEditor: options.configEditor,
     patchTexts: [contents.get('home-patch'), contents.get('profile-patch')],
@@ -345,7 +306,7 @@ export async function collectDshConfig(options: DshConfigReadOptions): Promise<D
   return { record, profileDir, dependencies, bundles, entriesSource: read.source }
 }
 
-/** Throw the cancellation error when the caller aborted. */
+
 function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted === true) {
     throw new SyncError('cancelled', '配置采集已取消 / configuration collection was cancelled')
