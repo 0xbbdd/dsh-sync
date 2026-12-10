@@ -61,7 +61,7 @@ dsh-config-sync/                    # 可配置的根前缀
 从 npm 安装（推荐，装的是预构建产物，不需要构建授权）：
 
 ```bash
-dsh plugin --profile desktop add @alfredhuang211/dsh-configandplugin-sync
+dsh plugin --profile desktop add dsh-sync
 ```
 
 装进的是当前 profile 的 `node_modules`，并对整个 profile 生效。装完重启 DSH（或等待 HMR），设置页会出现 **配置与插件同步**。

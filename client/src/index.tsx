@@ -93,7 +93,7 @@ class SectionBoundary extends Component<BoundaryProps, BoundaryState> {
 }
 
 
-export const name = '@alfredhuang211/dsh-configandplugin-sync'
+export const name = 'dsh-sync'
 
 
 export const inject = ['slots', 'locale', 'theme']

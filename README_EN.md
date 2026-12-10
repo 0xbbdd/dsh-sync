@@ -61,7 +61,7 @@ dsh-config-sync/                    # configurable root prefix
 From npm (recommended: prebuilt, so no build-script approval is needed):
 
 ```bash
-dsh plugin --profile desktop add @alfredhuang211/dsh-configandplugin-sync
+dsh plugin --profile desktop add dsh-sync
 ```
 
 That installs into the current profile's `node_modules` and applies to the whole profile. Restart DSH (or wait for HMR) and the Settings dialog shows **Config & plugin sync**.

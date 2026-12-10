@@ -1,7 +1,7 @@
 
 
 
-export const PACKAGE_NAME = '@alfredhuang211/dsh-configandplugin-sync'
+export const PACKAGE_NAME = 'dsh-sync'
 
 
 export const TITLE_ZH = 'DSH 配置与插件同步'

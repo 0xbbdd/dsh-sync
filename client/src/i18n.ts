@@ -1,7 +1,7 @@
 
 
 
-export const NS = '@alfredhuang211/dsh-configandplugin-sync'
+export const NS = 'dsh-sync'
 
 
 export type Translate = (key: string, vars?: Record<string, string | number>) => string

@@ -1,3 +1,3 @@
 - insert:
     - id: dsh-configandplugin-sync
-      name: '@alfredhuang211/dsh-configandplugin-sync'
+      name: 'dsh-sync'

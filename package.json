@@ -1,5 +1,5 @@
 {
-  "name": "@alfredhuang211/dsh-configandplugin-sync",
+  "name": "dsh-sync",
   "version": "0.2.1",
   "packageManager": "npm@>=10",
   "publishConfig": {

@@ -1,7 +1,7 @@
 # Publishing
 
 This plugin is distributed twice: from Git (`github:0xbbdd/dsh-sync#<commit>`)
-and, from `0.2.0` on, from npm as `@alfredhuang211/dsh-configandplugin-sync`.
+and, from `0.2.0` on, from npm as `dsh-sync`.
 
 ## Naming rule
 
@@ -10,7 +10,7 @@ and, from `0.2.0` on, from npm as `@alfredhuang211/dsh-configandplugin-sync`.
 ```jsonc
 // package.json
 {
-  "name": "@alfredhuang211/dsh-configandplugin-sync",
+  "name": "dsh-sync",
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" }
 }
 ```
@@ -72,9 +72,9 @@ A brand-new package name is not installable the moment `npm publish` returns. Be
 the release, confirm the registry agrees and a clean profile can actually take it:
 
 ```bash
-npm view @alfredhuang211/dsh-configandplugin-sync dist-tags.latest dist.tarball
-DSH_HOME=$(mktemp -d) dsh plugin --profile check add @alfredhuang211/dsh-configandplugin-sync
-DSH_HOME=$DSH_HOME dsh --profile check --dump-config | grep '== @alfredhuang211/dsh-configandplugin-sync'
+npm view dsh-sync dist-tags.latest dist.tarball
+DSH_HOME=$(mktemp -d) dsh plugin --profile check add dsh-sync
+DSH_HOME=$DSH_HOME dsh --profile check --dump-config | grep '== dsh-sync'
 ```
 
 The `--dump-config` layer line is the signal that the bundle patch loaded; the install output
@@ -85,7 +85,7 @@ alone only proves pnpm finished.
 An installed plugin's inventory record carries a registry spec instead of a Git one:
 
 ```
-@alfredhuang211/dsh-configandplugin-sync@0.2.0
+dsh-sync@0.2.0
 ```
 
 which is what other devices restore from. Keep `github:` installs working in parallel — the

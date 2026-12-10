@@ -15,7 +15,7 @@
 
 ### 变更 / Changed
 
-- **包名改为 `@alfredhuang211/dsh-configandplugin-sync`**，同时发布到 npm。`dsh-configandplugin-sync` 这个无 scope 名在 npm 上已被他人占用，继续用无 scope 名发布会被拒或覆盖别人的项目。
+- **包名改为 `dsh-sync`**，同时发布到 npm。`dsh-configandplugin-sync` 这个无 scope 名在 npm 上已被他人占用，继续用无 scope 名发布会被拒或覆盖别人的项目。
 - 新增 `engines.dsh`：`>=0.2.0-rc.1 <0.3.0 || >=0.2.3-alpha.2 <0.3.0`。第二段分支是必需的——node-semver 只有在范围里存在**带预发布标签、且 `major.minor.patch` 与目标版本相同**的比较符时才放行预发布版本，所以只写 `>=0.2.0-rc.1 <0.3.0` 会静默排除 `0.2.3-alpha.2`。
 - 插件展示元信息：`locale/{en,zh}.json` 增加 `meta.title` / `meta.description` / `meta.detail`，并新增 `docs/DETAIL.md`、`docs/DETAIL.zh.md` 与共用配图 `docs/preview.svg`，插件页不再退化成只显示包名。
 
