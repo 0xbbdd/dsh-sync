@@ -37,6 +37,7 @@ import { SyncError, errorMessage } from '../core/errors.js'
 import { sha256Json } from '../core/hash.js'
 import { sanitizeJson } from '../core/json.js'
 import { createMutex } from '../core/mutex.js'
+import { formatConfigFileRecords } from '../core/config-format.js'
 import { displayPath } from '../core/paths.js'
 import { readTextFile, removeFile, writePrivateFile } from '../core/fs.js'
 import { createApplier, type Applier } from './apply.js'
@@ -67,6 +68,7 @@ import {
   type SnapshotItem,
 } from './snapshots.js'
 import { readSecrets } from '../collect/secrets.js'
+import { formatDshConfigFiles } from '../collect/dsh-config.js'
 import type { CollectorServices, SnapshotCollector } from '../types.js'
 import type { ConfigStore, StateStore, StorePaths } from '../state/store.js'
 
@@ -428,9 +430,26 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     }
   }
 
+  const formatLocalConfigFiles = async (config: SyncConfig, signal?: AbortSignal): Promise<void> => {
+    if (!config.scopes.dshConfig) return
+    const formatted = await formatDshConfigFiles({
+      dshHome: deps.dshHome,
+      profilesRoot: deps.profilesRoot,
+      profile: deps.activeProfile,
+      signal,
+    })
+    if (formatted.changed.length > 0) {
+      logger.info('上传前已格式化 DSH 配置文件 / formatted DSH configuration files before upload', {
+        files: formatted.changed,
+      })
+    }
+  }
+
+
   const prepare = async (
     options: PlanOptions,
     direction: 'push' | 'pull' | 'two-way' = 'two-way',
+    formatForUpload = false,
   ): Promise<Prepared> => {
     const config = await deps.configStore.read()
     const state = await deps.stateStore.read()
@@ -438,7 +457,8 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     const { contents, repository } = await readStore(config, options.refresh === true)
     const remote = contents.profiles.get(profile) ?? new Map<SectionId, AnyRemoteSection>()
     const baseline = state.baselines[profile]?.sections ?? {}
-    const snapshot = await collect(config, options.refresh === true)
+    if (formatForUpload) await formatLocalConfigFiles(config, options.signal)
+    const snapshot = await collect(config, options.refresh === true || formatForUpload)
     const secrets = await prepareSecrets(config, remote, baseline, snapshot, direction)
     return {
       config,
@@ -455,7 +475,25 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     }
   }
 
-  const planFor = (prepared: Prepared, direction: 'push' | 'pull' | 'two-way', resolutions: MutateOptions['resolutions']): SyncPlan => {
+  const formatPushActionForUpload = async (action: PlanAction): Promise<PlanAction> => {
+    if (action.kind !== 'push-dsh-config' || action.value === null || typeof action.value !== 'object' || Array.isArray(action.value)) {
+      return action
+    }
+    const value = action.value as { [key: string]: JsonValue }
+    if (!Array.isArray(value['files'])) return action
+    const files = value['files'] as unknown as ConfigFileRecord[]
+    const formatted = await formatConfigFileRecords(files)
+    if (!formatted.changed) return action
+    return { ...action, value: { ...value, files: formatted.files as unknown as JsonValue } }
+  }
+
+
+  const planFor = async (
+    prepared: Prepared,
+    direction: 'push' | 'pull' | 'two-way',
+    resolutions: MutateOptions['resolutions'],
+    formatForUpload = false,
+  ): Promise<SyncPlan> => {
     const plan = buildPlan({
       direction,
       profile: prepared.profile,
@@ -482,6 +520,9 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     
     for (const warning of prepared.snapshot.dsh.warnings) {
       if (!plan.warnings.includes(warning)) plan.warnings.push(warning)
+    }
+    if (formatForUpload && direction !== 'pull') {
+      plan.actions = await Promise.all(plan.actions.map(formatPushActionForUpload))
     }
     return plan
   }
@@ -552,6 +593,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     let pushActions = rawPushActions
     let pushSnapshot = prepared.snapshot
     if (appliedNonDshLocal && rawPushActions.some(action => action.kind === 'push-dsh-config')) {
+      await formatLocalConfigFiles(prepared.config, options.signal)
       const postLocalSnapshot = await collect(prepared.config, true)
       pushSnapshot = postLocalSnapshot
       const freshLocalDsh = localItemsFor(postLocalSnapshot, 'dsh-config')
@@ -835,7 +877,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
 
     try {
       const prepared = await prepare({ ...options, refresh: options.refresh === true }, 'two-way')
-      const plan = planFor(prepared, 'two-way', [])
+      const plan = await planFor(prepared, 'two-way', [])
       const sections = SECTION_IDS.map(section =>
         buildSectionStatus(section, prepared, plan),
       )
@@ -1042,8 +1084,8 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
 
   const diff = async (options: MutateOptions & { direction?: 'push' | 'pull' | 'two-way' }): Promise<{ plan: SyncPlan; revision: string | null }> => {
     const direction = options.direction ?? 'two-way'
-    const prepared = await prepare(options, direction)
-    const plan = planFor(prepared, direction, options.resolutions)
+    const prepared = await prepare(options, direction, direction !== 'pull')
+    const plan = await planFor(prepared, direction, options.resolutions, direction !== 'pull')
     return { plan, revision: prepared.contents.revision }
   }
 
@@ -1052,28 +1094,28 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
 
   const backup = async (options: MutateOptions): Promise<OperationResult> =>
     runOperation('backup', async () => {
-      const prepared = await prepare(options, 'push')
-      const plan = planFor(prepared, 'push', options.resolutions)
+      const prepared = await prepare(options, 'push', true)
+      const plan = await planFor(prepared, 'push', options.resolutions, true)
       return execute(prepared, plan, options)
     })
 
   const previewRestore = async (options: PlanOptions = {}): Promise<{ plan: SyncPlan; revision: string | null; source: 'head' | 'snapshot' }> => {
     const prepared = await prepare(options, 'pull')
-    const plan = planFor(prepared, 'pull', [])
+    const plan = await planFor(prepared, 'pull', [])
     return { plan, revision: prepared.contents.revision, source: 'head' }
   }
 
   const restore = async (options: MutateOptions): Promise<OperationResult> =>
     runOperation('restore', async () => {
       const prepared = await prepare(options, 'pull')
-      const plan = planFor(prepared, 'pull', options.resolutions)
+      const plan = await planFor(prepared, 'pull', options.resolutions)
       return execute(prepared, plan, options)
     })
 
   const sync = async (options: MutateOptions): Promise<OperationResult> =>
     runOperation('sync', async () => {
-      const prepared = await prepare(options, 'two-way')
-      const plan = planFor(prepared, 'two-way', options.resolutions)
+      const prepared = await prepare(options, 'two-way', true)
+      const plan = await planFor(prepared, 'two-way', options.resolutions, true)
       return execute(prepared, plan, options)
     })
 
@@ -1221,7 +1263,7 @@ export function createEngine(deps: SyncEngineDeps): SyncEngine {
     }
     if (!configured(config).ok) return view
     try {
-      const prepared = await prepare(options)
+      const prepared = await prepare(options, 'two-way', false)
       const entry = prepared.remote.get('secrets')?.items['secrets'] as RemoteItem<SecretsEnvelope> | undefined
       if (entry !== undefined && entry.deleted !== true) {
         view.stored = true

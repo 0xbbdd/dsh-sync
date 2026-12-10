@@ -7,7 +7,7 @@ import {
   PROFILE_PACKAGE_FILE,
   PROFILE_PATCH_FILE,
 } from '../constants.js'
-import { readTextFile } from '../core/fs.js'
+import { readTextFile, writeFileIfChanged } from '../core/fs.js'
 import { SyncError } from '../core/errors.js'
 import { sha256Text } from '../core/hash.js'
 import { maskYamlSecrets } from '../core/redact.js'
@@ -22,6 +22,7 @@ import type {
   SyncLogger,
 } from '../types.js'
 import { readRawEntries, toConfigEntryRecords } from './entries.js'
+import { formatConfigContent } from '../core/config-format.js'
 
 
 const SAFE_PROFILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
@@ -134,6 +135,37 @@ function resolveProfileDir(dshHome: string, profilesRoot: string, profile: strin
   const dir = resolve(profilesRoot, name)
   if (!isInside(dshHome, dir)) return null
   return dir
+}
+
+
+export interface FormatDshConfigFilesOptions {
+  dshHome: string
+  profilesRoot?: string
+  profile: string
+  signal?: AbortSignal
+}
+
+
+export interface FormatDshConfigFilesResult {
+  changed: string[]
+}
+
+
+export async function formatDshConfigFiles(options: FormatDshConfigFilesOptions): Promise<FormatDshConfigFilesResult> {
+  const profileDir = resolveProfileDir(
+    options.dshHome,
+    options.profilesRoot ?? join(options.dshHome, 'profiles'),
+    options.profile,
+  )
+  const changed: string[] = []
+  for (const target of configFileTargets(options.dshHome, options.profile, profileDir)) {
+    throwIfAborted(options.signal)
+    const before = await readTextFile(target.absolutePath)
+    if (before === null) continue
+    const after = await formatConfigContent(target.kind, before)
+    if (await writeFileIfChanged(target.absolutePath, after)) changed.push(target.relativePath)
+  }
+  return { changed }
 }
 
 

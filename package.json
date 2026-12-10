@@ -94,5 +94,8 @@
   "homepage": "https://github.com/0xbbdd/dsh-sync#readme",
   "bugs": {
     "url": "https://github.com/0xbbdd/dsh-sync/issues"
+  },
+  "dependencies": {
+    "prettier": "^3.10.2"
   }
 }

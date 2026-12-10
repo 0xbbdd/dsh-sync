@@ -176,7 +176,7 @@ export function buildToolDefinitions(engine: SyncEngine): ToolDefinitionLike[] {
     {
       name: 'dsh_sync_diff',
       description:
-        'Compare this device with the synchronized store without changing anything. direction "push" previews a backup, "pull" previews a restore, "two-way" previews a sync (default). Returns per-item differences, conflicts, warnings and the actions that would run.',
+        'Compare this device with the synchronized store. direction "push" previews a backup, "pull" previews a restore, "two-way" previews a sync (default). Upload previews first normalize local DSH configuration files. Returns per-item differences, conflicts, warnings and the actions that would run.',
       parameters: {
         type: 'object',
         properties: {
@@ -202,7 +202,7 @@ export function buildToolDefinitions(engine: SyncEngine): ToolDefinitionLike[] {
     {
       name: 'dsh_sync_backup',
       description:
-        'Upload this device\'s DSH configuration, model providers, plugin inventory and configuration, MCP servers and (when enabled) the encrypted secret envelope to the configured store. Returns a preview plan unless `confirm: true` is set.',
+        'Upload this device\'s DSH configuration, model providers, plugin inventory and configuration, MCP servers and (when enabled) the encrypted secret envelope to the configured store. DSH configuration files are formatted before any upload. Returns a preview plan unless `confirm: true` is set.',
       parameters: {
         type: 'object',
         properties: {
@@ -283,7 +283,7 @@ export function buildToolDefinitions(engine: SyncEngine): ToolDefinitionLike[] {
     {
       name: 'dsh_sync_sync',
       description:
-        'Two-way synchronize this device with the store: local-only changes are uploaded and remote-only changes are applied locally. Preview first (default) and execute with `confirm: true`. Conflicts are never resolved automatically; pass `resolutions` to decide them.',
+        'Two-way synchronize this device with the store: local-only changes are uploaded and remote-only changes are applied locally. DSH configuration files are formatted before any upload. Preview first (default) and execute with `confirm: true`. Conflicts are never resolved automatically; pass `resolutions` to decide them.',
       parameters: {
         type: 'object',
         properties: {

@@ -326,6 +326,52 @@ describe('two-device synchronization', () => {
     expect(bThird.plan.conflicts).toHaveLength(0)
   })
 
+  it('formats configuration files before preview and upload, and blocks malformed files', async () => {
+    const backend = createMemoryBackend()
+    const dsh = await createFakeDsh({
+      profile: 'desktop',
+      profilePatch: '- id: demo\n  name: demo-plugin\n  config: {values:[1,2]}\n',
+      packageJson: { name: 'dsh-profile-desktop', dependencies: { 'demo-plugin': '1.0.0' } },
+    })
+    cleanups.push(() => dsh.cleanup())
+    await dsh.write('profiles/desktop/package.json', '{"name":"dsh-profile-desktop","dependencies":{"demo-plugin":"1.0.0"}}')
+
+    const engine = await makeEngine({ dsh, manager: createRecordingManager([]), backend })
+
+    const preview = await engine.engine.previewSync({})
+    expect(preview.plan.actions.some(action => action.kind === 'push-dsh-config')).toBe(true)
+    expect(await dsh.read('profiles/desktop/cordis.patch.yml')).toBe(
+      '- id: demo\n  name: demo-plugin\n  config: { values: [1, 2] }\n',
+    )
+    expect(await dsh.read('profiles/desktop/package.json')).toBe(
+      '{\n  "name": "dsh-profile-desktop",\n  "dependencies": {\n    "demo-plugin": "1.0.0"\n  }\n}\n',
+    )
+
+    const backup = await engine.engine.backup({})
+    expect(backup.ok).toBe(true)
+    const stored = JSON.parse(backend.snapshot()['profiles/desktop/dsh-config.json'] ?? '{}') as {
+      items: Record<string, { value: { content: string } }>
+    }
+    expect(stored.items['profiles/desktop/cordis.patch.yml']?.value.content).toContain('values: [1, 2]')
+    expect(stored.items['profiles/desktop/package.json']?.value.content).toContain('\n  "dependencies": {\n')
+    expect(stored.items['profiles/desktop/cordis.patch.yml']?.value.content).not.toContain('values:[1,2]')
+
+    const invalidBackend = createMemoryBackend()
+    const invalidDsh = await createFakeDsh({
+      profile: 'desktop',
+      profilePatch: '- id: [\n',
+    })
+    cleanups.push(() => invalidDsh.cleanup())
+    const invalidEngine = await makeEngine({
+      dsh: invalidDsh,
+      manager: createRecordingManager([]),
+      backend: invalidBackend,
+    })
+
+    await expect(invalidEngine.engine.backup({})).rejects.toMatchObject({ code: 'invalid-config' })
+    expect(Object.keys(invalidBackend.snapshot())).toHaveLength(0)
+  })
+
   it('never stores a plaintext secret and restores it on the other device', async () => {
     const backend = createMemoryBackend()
     const dshA = await createFakeDsh({ profile: 'desktop', profilePatch: PATCH_A, credentials: CREDENTIALS_A })

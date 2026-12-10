@@ -19,4 +19,14 @@ export interface DshConfigReadResult {
     entriesSource: 'config-editor' | 'patch' | 'none';
 }
 export declare function parseProfilePackage(text: string): ProfilePackageFacts | null;
+export interface FormatDshConfigFilesOptions {
+    dshHome: string;
+    profilesRoot?: string;
+    profile: string;
+    signal?: AbortSignal;
+}
+export interface FormatDshConfigFilesResult {
+    changed: string[];
+}
+export declare function formatDshConfigFiles(options: FormatDshConfigFilesOptions): Promise<FormatDshConfigFilesResult>;
 export declare function collectDshConfig(options: DshConfigReadOptions): Promise<DshConfigReadResult>;
