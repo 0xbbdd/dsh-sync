@@ -109,7 +109,7 @@ export const zh: Record<string, string> = {
 
   
   syncTitle: '同步与备份',
-  syncDesc: '先预览计划，再确认执行；不会在未经确认的情况下删除或覆盖任何内容。',
+  syncDesc: '先预览计划，再确认执行；上传前会格式化 DSH 配置文件，未经确认不会删除或覆盖任何内容。',
   syncDirection: '操作方向',
   directionPush: '备份（上传）',
   directionPull: '恢复（下载）',
@@ -591,7 +591,7 @@ export const en: Record<string, string> = {
   sectionCardAria: '{name} section status',
 
   syncTitle: 'Sync and backup',
-  syncDesc: 'Preview a plan first and confirm before running; nothing is deleted or overwritten without confirmation.',
+  syncDesc: 'Preview a plan first and confirm before running; DSH configuration files are formatted before upload, and nothing is deleted or overwritten without confirmation.',
   syncDirection: 'Direction',
   directionPush: 'Backup (upload)',
   directionPull: 'Restore (download)',

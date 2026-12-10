@@ -88,7 +88,7 @@
   "sectionBlocked": "受阻",
   "sectionCardAria": "{name} 分节状态",
   "syncTitle": "同步与备份",
-  "syncDesc": "先预览计划，再确认执行；不会在未经确认的情况下删除或覆盖任何内容。",
+  "syncDesc": "先预览计划，再确认执行；上传前会格式化 DSH 配置文件，未经确认不会删除或覆盖任何内容。",
   "syncDirection": "操作方向",
   "directionPush": "备份（上传）",
   "directionPull": "恢复（下载）",

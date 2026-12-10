@@ -100,7 +100,7 @@ directory.
 1. **Settings → Config**: pick a backend (Git/WebDAV/S3) and fill in the address and credentials (credentials stay local, see [Security](#security)).
 2. **Test connection** and confirm `ok: true` with a revision.
 3. Choose the **scopes** to synchronize (config / providers / plugins / plugin configs / secrets / MCP) and save.
-4. **Sync → Preview**: review uploads/downloads/conflicts, then confirm.
+4. **Sync → Preview**: review uploads/downloads/conflicts, then confirm. Upload previews and actual uploads first format `cordis.patch.yml`, `cordis.yml`, and `package.json` with Prettier; a formatting failure blocks the upload.
 5. On the other device, repeat 1–3, then **Preview → Restore**.
 
 On the first sync between two devices that both already hold a value, differing content becomes a **conflict** rather than a silent overwrite. That is deliberate.
@@ -143,7 +143,7 @@ Encryption: `scrypt(N=2^15, r=8, p=1)` → 32-byte key → `AES-256-GCM`. The en
 
 ## Plaintext secrets inside configuration files
 
-Patch files are synchronized as their **literal text** (that is what lets a restore reproduce comments and `!!js` expressions), so a password hardcoded in `cordis.patch.yml` would otherwise be uploaded with the rest. It is not:
+Patch files are synchronized as formatted text (comments and `!!js` expressions are preserved), so a password hardcoded in `cordis.patch.yml` would otherwise be uploaded with the rest. It is not:
 
 - when collecting, the value of every **secret-looking key** (`password`, `token`, `apiKey`, `Authorization`, `secret`, …) is replaced with `"***"`, and a warning names the file, line and key — never the value;
 - the value therefore never reaches the store, the settings page, or an agent response;

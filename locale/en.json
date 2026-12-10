@@ -88,7 +88,7 @@
   "sectionBlocked": "Blocked",
   "sectionCardAria": "{name} section status",
   "syncTitle": "Sync and backup",
-  "syncDesc": "Preview a plan first and confirm before running; nothing is deleted or overwritten without confirmation.",
+  "syncDesc": "Preview a plan first and confirm before running; DSH configuration files are formatted before upload, and nothing is deleted or overwritten without confirmation.",
   "syncDirection": "Direction",
   "directionPush": "Backup (upload)",
   "directionPull": "Restore (download)",

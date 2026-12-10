@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 新增 / Added
+
+- 上传 DSH 配置文件前强制使用 Prettier 格式化首页与当前 profile 的 `cordis.patch.yml`、`cordis.yml` 和 `package.json`；上传预览、备份、双向同步以及自动同步都会执行该步骤，格式化失败会阻止上传。合并后的配置上传值也会再次规范化。
+
 ### 变更 / Changed
 
 - 项目标识统一为 `dsh-sync`：npm 包名、插件行 `id`、locale 命名空间、本地数据目录、HTTP 路由前缀、默认存储前缀、设置页名称与文档均使用同一名称。

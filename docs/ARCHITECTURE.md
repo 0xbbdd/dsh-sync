@@ -111,6 +111,16 @@ records the payload does not mention, and `apply.writeEntryConfig` keeps local
 config fields the synchronized record redacted away. A device with the wrong
 passphrase cannot decrypt the envelope and therefore never overwrites it.
 
+## Configuration formatting
+
+Upload paths format the active profile's `cordis.patch.yml`, `cordis.yml`, and
+`package.json` with Prettier before collection. The home `cordis.patch.yml` is
+formatted as well. This runs for backup/sync execution, their previews, and
+automatic sync; pull-only restore does not rewrite local files. A formatting
+error is an `invalid-config` failure, so malformed content is never uploaded.
+Merged `dsh-config` values are formatted again immediately before the store
+write, and their size and SHA-256 are recomputed.
+
 ## HTTP surface
 
 All routes are `POST` + JSON under `/api/dsh-sync`, registered
