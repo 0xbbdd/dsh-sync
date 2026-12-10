@@ -22,6 +22,7 @@ import {
   defaultDeviceName,
   defaultState,
   ensureStoreDirs,
+  migrateLegacyStoreDirectory,
   normalizeConfig,
   resolveStorePaths,
   type StorePaths,
@@ -104,9 +105,15 @@ export function apply(ctx: DshContext): void {
     const paths: StorePaths = resolveStorePaths(dshHome)
     const pluginVersion = await readPluginVersion()
     const dshVersion = await readDshVersion(dshHome, activeProfile)
-    const logger = createLogger({ filePath: paths.logPath, host: ctx.logger, ringSize: 500 })
-
+    const storeMigration = await migrateLegacyStoreDirectory(paths, dshHome)
     await ensureStoreDirs(paths)
+    const logger = createLogger({ filePath: paths.logPath, host: ctx.logger, ringSize: 500 })
+    if (storeMigration !== null) {
+      logger.info('旧数据目录已迁移 / legacy data directory migrated', {
+        from: displayPath(storeMigration.from),
+        to: displayPath(storeMigration.to),
+      })
+    }
 
     const services: CollectorServices = {
       pluginManager: ctx.get('pluginManager') as DshPluginManager | undefined,

@@ -201,7 +201,7 @@ export declare function buildBaseline(input: {
     secretsBaselineHash?: string | null | undefined;
 }): SyncBaseline;
 export declare const ENGINE_TITLES: {
-    readonly zh: "DSH 配置与插件同步";
-    readonly en: "DSH Config & Plugin Sync";
+    readonly zh: "DSH 同步";
+    readonly en: "DSH Sync";
 };
 export { parseContents, hashOf, asConfigFile };

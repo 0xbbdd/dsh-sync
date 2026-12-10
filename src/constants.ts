@@ -1,16 +1,19 @@
 
 
 
-export const PACKAGE_NAME = 'dsh-sync'
+export const PACKAGE_NAME = '@0xbbdd/dsh-sync'
 
 
-export const TITLE_ZH = 'DSH 配置与插件同步'
+export const TITLE_ZH = 'DSH 同步'
 
 
-export const TITLE_EN = 'DSH Config & Plugin Sync'
+export const TITLE_EN = 'DSH Sync'
 
 
-export const APP_DIR_NAME = 'dsh-configandplugin-sync'
+export const APP_DIR_NAME = 'dsh-sync'
+
+
+export const LEGACY_APP_DIR_NAME = 'dsh-configandplugin-sync'
 
 
 export const LOCALE_NS = PACKAGE_NAME
@@ -19,7 +22,7 @@ export const LOCALE_NS = PACKAGE_NAME
 
 
 
-export const DEFAULT_STORE_PATH = 'dsh-config-sync'
+export const DEFAULT_STORE_PATH = 'dsh-sync'
 
 
 export const DEFAULT_BRANCH = 'main'

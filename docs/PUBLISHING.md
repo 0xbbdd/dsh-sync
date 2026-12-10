@@ -1,16 +1,16 @@
 # Publishing
 
 This plugin is distributed twice: from Git (`github:0xbbdd/dsh-sync#<commit>`)
-and, from `0.2.0` on, from npm as `dsh-sync`.
+and from npm as `@0xbbdd/dsh-sync`.
 
 ## Naming rule
 
-**Every package published under this account uses the `@alfredhuang211` scope.**
+**Every package published under this account uses the `@0xbbdd` scope.**
 
 ```jsonc
 // package.json
 {
-  "name": "dsh-sync",
+  "name": "@0xbbdd/dsh-sync",
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" }
 }
 ```
@@ -23,8 +23,8 @@ disappearing underneath a published version later.
 
 ## What the scope touches, and what it deliberately does not
 
-`0.1.0` → `0.2.0` renamed the package. The rename is breaking for anyone installed from Git, so
-the version moved with it.
+Module identifiers use the scoped package name. On-disk and on-wire identifiers use the
+unscoped `dsh-sync` short name.
 
 | Place | Field | Value |
 |---|---|---|
@@ -36,18 +36,20 @@ the version moved with it.
 Three identifiers stay on the unscoped short name **on purpose**, because each is a piece of
 on-disk or on-wire state rather than a module identifier:
 
-| Identifier | Value | Why it did not move |
+| Identifier | Value | Why it is unscoped |
 |---|---|---|
-| `APP_DIR_NAME` | `dsh-configandplugin-sync` | names `$DSH_HOME/dsh-configandplugin-sync/`; renaming it would orphan the existing passphrase file and `config.json` |
-| `API_PREFIX` (`src/http/api-types.ts`) | `/api/dsh-configandplugin-sync` | a `/` in the path would add an `@scope/` segment to every route, and this is wire contract between the two halves |
-| row `id` in `cordis.patch.yml` | `dsh-configandplugin-sync` | the key a user's profile patch overrides; renaming it would silently orphan every existing override |
+| `APP_DIR_NAME` | `dsh-sync` | names `$DSH_HOME/dsh-sync/`; a future rename would orphan the passphrase file and `config.json` |
+| `API_PREFIX` (`src/http/api-types.ts`) | `/api/dsh-sync` | a `/` in the path would add an `@scope/` segment to every route, and this is wire contract between the two halves |
+| row `id` in `cordis.patch.yml` | `dsh-sync` | the key a user's profile patch overrides; a future rename would silently orphan existing overrides |
 
 The locale namespace does follow the package name, matching the shipped plugins that do the same
 (`dsh-client-ui-theme` uses `settings.theme` instead; either is legal, since a namespace is an
 opaque string).
 
-Upgrading an existing install therefore means reinstalling the bundle and nothing else — the data
-directory and any profile override carry over untouched.
+The `dsh-sync` rename ships with a narrow compatibility window: startup automatically renames
+`$DSH_HOME/dsh-configandplugin-sync/` to `$DSH_HOME/dsh-sync/`, and the host temporarily keeps the
+legacy `/api/dsh-configandplugin-sync` route alias. Remote Git/WebDAV roots must still be moved from
+`dsh-config-sync/` to `dsh-sync/`; S3 must be moved under its configured `prefix` as well.
 
 ## Pre-publish checklist
 
@@ -72,9 +74,9 @@ A brand-new package name is not installable the moment `npm publish` returns. Be
 the release, confirm the registry agrees and a clean profile can actually take it:
 
 ```bash
-npm view dsh-sync dist-tags.latest dist.tarball
-DSH_HOME=$(mktemp -d) dsh plugin --profile check add dsh-sync
-DSH_HOME=$DSH_HOME dsh --profile check --dump-config | grep '== dsh-sync'
+npm view @0xbbdd/dsh-sync dist-tags.latest dist.tarball
+DSH_HOME=$(mktemp -d) dsh plugin --profile check add @0xbbdd/dsh-sync
+DSH_HOME=$DSH_HOME dsh --profile check --dump-config | grep '== @0xbbdd/dsh-sync'
 ```
 
 The `--dump-config` layer line is the signal that the bundle patch loaded; the install output
@@ -85,7 +87,7 @@ alone only proves pnpm finished.
 An installed plugin's inventory record carries a registry spec instead of a Git one:
 
 ```
-dsh-sync@0.2.0
+@0xbbdd/dsh-sync@0.2.0
 ```
 
 which is what other devices restore from. Keep `github:` installs working in parallel — the

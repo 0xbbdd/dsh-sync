@@ -121,7 +121,7 @@ export function buildToolDefinitions(engine: SyncEngine): ToolDefinitionLike[] {
     {
       name: 'dsh_sync_status',
       description:
-        'Show the DSH Config & Plugin Sync status: configured backend and destination, device, last sync time/revision, per-section local/remote/changed/conflict counts, pending uploads and downloads, and the last error. Use `refresh: true` to contact the storage backend. Read-only.',
+        'Show the DSH Sync status: configured backend and destination, device, last sync time/revision, per-section local/remote/changed/conflict counts, pending uploads and downloads, and the last error. Use `refresh: true` to contact the storage backend. Read-only.',
       parameters: {
         type: 'object',
         properties: {

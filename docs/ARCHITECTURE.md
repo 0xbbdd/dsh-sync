@@ -1,6 +1,6 @@
 # Architecture
 
-This document explains how `dsh-configandplugin-sync` is put together, what each
+This document explains how `dsh-sync` is put together, what each
 module is allowed to know, and which invariants the tests protect.
 
 ## One read → one plan → one write
@@ -113,7 +113,7 @@ passphrase cannot decrypt the envelope and therefore never overwrites it.
 
 ## HTTP surface
 
-All routes are `POST` + JSON under `/api/dsh-configandplugin-sync`, registered
+All routes are `POST` + JSON under `/api/dsh-sync`, registered
 on the Host connection's authenticated channel. They share one envelope
 (`{ok:true,value}` / `{ok:false,error}`) and one rule: the four storage
 credentials are blanked in every response, and an empty value submitted back

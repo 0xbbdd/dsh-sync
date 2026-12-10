@@ -927,10 +927,10 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 64)
-    const authorName = name === '' ? 'DSH Config Sync' : name
+    const authorName = name === '' ? 'DSH Sync' : name
     const rawId = typeof trailers.deviceId === 'string' ? trailers.deviceId : ''
     const safeId = /^[A-Za-z0-9._-]{1,64}$/.test(rawId) ? rawId : 'device'
-    const authorEmail = `${safeId}@dsh-configandplugin-sync.local`
+    const authorEmail = `${safeId}@dsh-sync.local`
     return {
       GIT_AUTHOR_NAME: authorName,
       GIT_AUTHOR_EMAIL: authorEmail,
@@ -945,7 +945,7 @@ export function createGitBackend(config: GitBackendConfig, options: BackendOptio
       .replace(/[\u0000-\u001f\u007f]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
-    return line === '' ? 'DSH 配置同步 / DSH config sync' : line.slice(0, 200)
+    return line === '' ? 'DSH Sync' : line.slice(0, 200)
   }
 
   

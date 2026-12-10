@@ -93,7 +93,7 @@ export function makeConfigView(patch: Partial<SyncConfigView> = {}): SyncConfigV
     },
     activeProfile: 'default',
     availableProfiles: ['default', 'work'],
-    dataDir: '/home/alice/.dsh/plugins/dsh-configandplugin-sync',
+    dataDir: '/home/alice/.dsh/plugins/dsh-sync',
     ...patch,
   }
 }

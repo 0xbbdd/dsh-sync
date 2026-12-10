@@ -1,4 +1,4 @@
-# DSH Config & Plugin Sync
+# DSH Sync
 
 > A DeepSeek Harness (DSH) plugin that synchronizes your **DSH configuration, model providers, plugin inventory and configuration, secrets, and MCP servers** across devices through Git, WebDAV, or S3-compatible storage.
 >
@@ -43,7 +43,7 @@ All three share one document layout, so a store can move between them without th
 ### Store layout
 
 ```
-dsh-config-sync/                    # configurable root prefix
+dsh-sync/                            # configurable root prefix
 ├── manifest.json                   # schema, revision, devices, per-document digests
 ├── profiles/<profile>/
 │   ├── dsh-config.json             # config files (verbatim text) + parsed entries
@@ -61,10 +61,10 @@ dsh-config-sync/                    # configurable root prefix
 From npm (recommended: prebuilt, so no build-script approval is needed):
 
 ```bash
-dsh plugin --profile desktop add dsh-sync
+dsh plugin --profile desktop add @0xbbdd/dsh-sync
 ```
 
-That installs into the current profile's `node_modules` and applies to the whole profile. Restart DSH (or wait for HMR) and the Settings dialog shows **Config & plugin sync**.
+That installs into the current profile's `node_modules` and applies to the whole profile. Restart DSH (or wait for HMR) and the Settings dialog shows **DSH Sync**.
 
 From GitHub also works, and needs the committed `lib/` (this repository ships it):
 
@@ -82,10 +82,18 @@ npm run verify        # typecheck + build + full test suite
 Then install the directory in DSH:
 
 ```
-plugin_manager install_bundle  target: /absolute/path/dsh-configandplugin-sync
+plugin_manager install_bundle  target: /absolute/path/dsh-sync
 ```
 
 > `lib/` is a build artifact but must be committed: DSH installs plugins with pnpm, which blocks dependency build scripts, so a Git install needs the built half in the repository. `npm publish` rebuilds it through `prepack`, so the published tarball never carries stale output.
+
+### Upgrading from the old name
+
+On first start the plugin automatically moves `$DSH_HOME/dsh-configandplugin-sync/` to
+`$DSH_HOME/dsh-sync/` and keeps the old API route as a temporary alias. Remote Git/WebDAV roots
+must be moved from `dsh-config-sync/` to `dsh-sync/`. For S3, the effective root is
+`<prefix>/<storePath>`; migrate the objects and clear any old default prefix to avoid a double
+directory.
 
 ## Quick start
 
@@ -103,9 +111,9 @@ Secret synchronization is **off by default**. Before enabling it, give the plugi
 
 ### Option A: save it to the local passphrase file (recommended for the desktop app)
 
-**Settings → DSH Config & Plugin Sync → Secrets → Local passphrase file → type it → Save locally.**
+**Settings → DSH Sync → Secrets → Local passphrase file → type it → Save locally.**
 
-- written to `~/.dsh/dsh-configandplugin-sync/passphrase` with mode `0600`;
+- written to `~/.dsh/dsh-sync/passphrase` with mode `0600`;
 - **no environment variable, takes effect immediately, no restart**;
 - stays on this device, is never synchronized, and never appears on any page or log line.
 
@@ -188,7 +196,7 @@ An automatic run that meets a conflict **pauses and reports** instead of decidin
 
 ## Publishing
 
-Publish under the `@alfredhuang211/<package>` scope; the steps and the rename blast radius are in [docs/PUBLISHING.md](docs/PUBLISHING.md).
+Publish under the `@0xbbdd/<package>` scope; the steps and the rename blast radius are in [docs/PUBLISHING.md](docs/PUBLISHING.md).
 
 ## Development
 
@@ -202,10 +210,10 @@ npm run verify      # all of the above
 ## Publishing and naming
 
 - **GitHub**: `0xbbdd/dsh-sync` on `main`.
-- **npm**: always scoped — `@alfredhuang211/<package>` — so a name never collides with the community's (npm's `dsh-webdav-sync` already belongs to `GaoHu1997/dsh-webdav`).
+- **npm**: always scoped — `@0xbbdd/<package>` — so a name never collides with the community's (npm's `dsh-webdav-sync` already belongs to `GaoHu1997/dsh-webdav`).
   - Public: `npm publish --access public` (or `"publishConfig": { "access": "public" }`);
   - Internal only: keep the default private visibility and run `npm publish`.
-- After publishing, an inventory `installSpec` naturally becomes `@alfredhuang211/<package>@<version>` and other devices restore from the registry; before publishing it is `github:0xbbdd/dsh-sync#<commit>`.
+- After publishing, an inventory `installSpec` naturally becomes `@0xbbdd/<package>@<version>` and other devices restore from the registry; before publishing it is `github:0xbbdd/dsh-sync#<commit>`.
 - A `link:`-installed plugin that is a clean GitHub checkout is recognized as restorable; a package inside a monorepo uses pnpm's subdirectory selector, `github:owner/repo#<commit>&path:/<subdir>`.
 
 ## Known limitations

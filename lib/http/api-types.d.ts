@@ -1,5 +1,6 @@
 import type { BackendKind, ConflictResolution, ConnectionTestResult, HistoryEntry, JsonObject, LogEntry, OperationResult, SectionId, StatusView, SyncConfig, SyncPlan } from '../types.js';
-export declare const API_PREFIX = "/api/dsh-configandplugin-sync";
+export declare const API_PREFIX = "/api/dsh-sync";
+export declare const LEGACY_API_PREFIX = "/api/dsh-configandplugin-sync";
 export interface ApiOk<T> {
     ok: true;
     value: T;

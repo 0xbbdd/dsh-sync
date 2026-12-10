@@ -1,7 +1,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { blankSecrets, registerHttpRoutes, restoreBlankedSecrets, toErrorEnvelope } from '../../src/http/routes.js'
-import { API_PREFIX } from '../../src/http/api-types.js'
+import { API_PREFIX, LEGACY_API_PREFIX } from '../../src/http/api-types.js'
 import type { SyncConfig, SyncConfigView } from '../../src/types.js'
 import { normalizeConfig } from '../../src/state/store.js'
 import { createEngine, type SyncEngine } from '../../src/engine/index.js'
@@ -30,6 +30,7 @@ const PATCH = `# patch
 
 async function makeRouteHarness(): Promise<{
   call: (route: string, body?: unknown) => Promise<{ status: number; payload: any }>
+  callLegacy: (route: string, body?: unknown) => Promise<{ status: number; payload: any }>
   engine: SyncEngine
   dsh: FakeDsh
   configStore: ConfigStore
@@ -113,11 +114,15 @@ async function makeRouteHarness(): Promise<{
   }
   registerHttpRoutes({ ctx: ctx as never, engine, logger })
 
-  const call = async (route: string, body: unknown = {}): Promise<{ status: number; payload: any }> => {
-    const handler = routes.get(`${API_PREFIX}/${route}`)
-    if (handler === undefined) throw new Error(`route not registered: ${route}`)
+  const callPrefix = async (
+    prefix: string,
+    route: string,
+    body: unknown = {},
+  ): Promise<{ status: number; payload: any }> => {
+    const handler = routes.get(`${prefix}/${route}`)
+    if (handler === undefined) throw new Error(`route not registered: ${prefix}/${route}`)
     const response = await handler(
-      new Request(`http://host${API_PREFIX}/${route}`, {
+      new Request(`http://host${prefix}/${route}`, {
         method: 'POST',
         body: JSON.stringify(body),
         headers: { 'content-type': 'application/json' },
@@ -125,8 +130,10 @@ async function makeRouteHarness(): Promise<{
     )
     return { status: response.status, payload: await response.json() }
   }
+  const call = (route: string, body: unknown = {}) => callPrefix(API_PREFIX, route, body)
+  const callLegacy = (route: string, body: unknown = {}) => callPrefix(LEGACY_API_PREFIX, route, body)
 
-  return { call, engine, dsh, configStore }
+  return { call, callLegacy, engine, dsh, configStore }
 }
 
 const cleanups: Array<() => Promise<void>> = []
@@ -143,6 +150,15 @@ describe('route registration', () => {
     expect(status.payload.ok).toBe(true)
     
     expect(status.payload.value.state).toBe('ahead')
+    expect(status.payload.value.config.backendKind).toBe('webdav')
+  })
+
+  it('keeps the legacy API prefix working during migration', async () => {
+    const harness = await makeRouteHarness()
+    cleanups.push(() => harness.dsh.cleanup())
+    const status = await harness.callLegacy('status')
+    expect(status.status).toBe(200)
+    expect(status.payload.ok).toBe(true)
     expect(status.payload.value.config.backendKind).toBe('webdav')
   })
 
@@ -233,7 +249,7 @@ describe('secret blanking', () => {
     expect(JSON.stringify(status.payload)).not.toContain('a-local-passphrase')
 
     const { readFile, stat } = await import('node:fs/promises')
-    const file = `${harness.dsh.root}/dsh-configandplugin-sync/passphrase`
+    const file = `${harness.dsh.root}/dsh-sync/passphrase`
     expect((await readFile(file, 'utf8')).trim()).toBe('a-local-passphrase')
     expect((await stat(file)).mode & 0o777).toBe(0o600)
 

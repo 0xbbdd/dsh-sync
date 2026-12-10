@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## Unreleased
+
+### 变更 / Changed
+
+- 项目标识统一为 `dsh-sync`：npm 包名、插件行 `id`、locale 命名空间、本地数据目录、HTTP 路由前缀、默认存储前缀、设置页名称与文档均使用同一名称。
+- 启动时自动把旧本地数据目录 `$DSH_HOME/dsh-configandplugin-sync/` 迁移为 `$DSH_HOME/dsh-sync/`，保留 `config.json`、`state.json`、口令文件和本地备份。
+- 同时注册旧 HTTP 路由前缀 `/api/dsh-configandplugin-sync` 作为过渡兼容入口；设置页客户端已全部改用 `/api/dsh-sync`。
+- 远程 Git 存储根目录已从 `dsh-config-sync/` 迁移为 `dsh-sync/`；Git/WebDAV 用户需要一次性移动远程目录，S3 用户还需按实际 `prefix` 迁移对象。
+- **仍需人工处理**：旧 bundle `id` 对应的 profile 覆盖需要改为 `dsh-sync`；S3 若保留了旧默认 `prefix`，应清空或改为自定义前缀，避免形成 `dsh-config-sync/dsh-sync`。
+
 ## 0.2.1
 
 ### 变更 / Changed
@@ -15,19 +25,19 @@
 
 ### 变更 / Changed
 
-- **包名改为 `dsh-sync`**，同时发布到 npm。`dsh-configandplugin-sync` 这个无 scope 名在 npm 上已被他人占用，继续用无 scope 名发布会被拒或覆盖别人的项目。
+- **包名统一到 npm 的 `@0xbbdd` scope**，同时发布到 npm。无 scope 名称在 npm 上可能已被他人占用，继续用无 scope 名发布会被拒或覆盖别人的项目。
 - 新增 `engines.dsh`：`>=0.2.0-rc.1 <0.3.0 || >=0.2.3-alpha.2 <0.3.0`。第二段分支是必需的——node-semver 只有在范围里存在**带预发布标签、且 `major.minor.patch` 与目标版本相同**的比较符时才放行预发布版本，所以只写 `>=0.2.0-rc.1 <0.3.0` 会静默排除 `0.2.3-alpha.2`。
 - 插件展示元信息：`locale/{en,zh}.json` 增加 `meta.title` / `meta.description` / `meta.detail`，并新增 `docs/DETAIL.md`、`docs/DETAIL.zh.md` 与共用配图 `docs/preview.svg`，插件页不再退化成只显示包名。
 
 ### 保持不变 / Unchanged
 
-- 数据目录 `$DSH_HOME/dsh-configandplugin-sync/`、HTTP 路由前缀 `/api/dsh-configandplugin-sync`，以及 bundle patch 的行 `id`，**都保留无 scope 名**。它们是磁盘上的状态、两半之间的线上契约、以及用户 profile 覆盖所依据的键，改名会让已存的口令文件和已有覆盖静默失效。locale 命名空间则改为跟随包名。
+- 数据目录、HTTP 路由前缀，以及 bundle patch 的行 `id`，**都保留无 scope 名**。它们是磁盘上的状态、两半之间的线上契约、以及用户 profile 覆盖所依据的键，改名会让已存的口令文件和已有覆盖静默失效。locale 命名空间则跟随包名。
 
 ### 新增 / Added
 
 - 插件清单只列后装插件：DSH 官方内置/安装提供的 bundle 被隐藏，仅以 `hiddenOfficialPlugins` 计数。
 - `link:` 安装的插件若实为干净的 GitHub 检出（HEAD 已推送、入口文件已提交、仓库根就是该包），自动记为可还原：`source=github:owner/repo#branch`、`installSpec=github:owner/repo#commit`；monorepo 内的包用 `#<commit>&path:/<subdir>`（pnpm 子目录选择器）。
-- 密钥口令新增本机文件来源：`~/.dsh/dsh-configandplugin-sync/passphrase`（0600，不同步，立即生效），并在密钥页提供保存/清除；口令解析顺序为 一次性输入 > 环境变量 > 本机文件。
+- 密钥口令新增本机文件来源：`~/.dsh/dsh-sync/passphrase`（0600，不同步，立即生效），并在密钥页提供保存/清除；口令解析顺序为 一次性输入 > 环境变量 > 本机文件。
 - 恢复配置时跳过"`file://` 且本机不存在"的 Loader 条目，避免导入其他设备独有的本地插件并泄漏其路径。
 
 ### 修复 / Fixed
@@ -39,7 +49,7 @@
 
 ### 说明 / Notes
 
-- 发布约定：npm 包名统一 `@alfredhuang211/<包名>`。
+- 发布约定：npm 包名统一 `@0xbbdd/<包名>`。
 - DSH 禁止在 `.env` 中设置任何 `DSH_` / `XDG_` / `DYLD_` / `BASH_FUNC_` 前缀变量，因此口令不能用 `~/.dsh/.env` 提供。
 
 ## 0.1.0

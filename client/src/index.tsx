@@ -66,7 +66,7 @@ class SectionBoundary extends Component<BoundaryProps, BoundaryState> {
   }
 
   override componentDidCatch(error: unknown, info: ErrorInfo): void {
-    console.warn('[dsh-configandplugin-sync] settings section crashed:', error, info.componentStack)
+    console.warn('[dsh-sync] settings section crashed:', error, info.componentStack)
   }
 
   override render(): ReactNode {
@@ -93,7 +93,7 @@ class SectionBoundary extends Component<BoundaryProps, BoundaryState> {
 }
 
 
-export const name = 'dsh-sync'
+export const name = '@0xbbdd/dsh-sync'
 
 
 export const inject = ['slots', 'locale', 'theme']
@@ -106,7 +106,7 @@ export function apply(ctx: ClientContext): void {
     
     ctx.effect(
       () => ctx.locale.register(NS, { zh, en }),
-      'dsh-configandplugin-sync: locale dictionaries',
+      'dsh-sync: locale dictionaries',
     )
     
     const bound = ctx.locale.bind(NS)
@@ -115,7 +115,7 @@ export function apply(ctx: ClientContext): void {
     
     
     console.warn(
-      '[dsh-configandplugin-sync] locale service unavailable, using browser language:',
+      '[dsh-sync] locale service unavailable, using browser language:',
       error,
     )
     t = fallbackTranslate()
@@ -137,7 +137,7 @@ export function apply(ctx: ClientContext): void {
       ctx.slots.register(
         {
           name: 'settings.section',
-          id: 'config-sync',
+          id: 'dsh-sync',
           order: 43,
           label: () => t('nav'),
           locale: NS,
@@ -150,7 +150,7 @@ export function apply(ctx: ClientContext): void {
     
     
     console.warn(
-      '[dsh-configandplugin-sync] settings section registration failed; the rest of Settings is unaffected:',
+      '[dsh-sync] settings section registration failed; the rest of Settings is unaffected:',
       error,
     )
   }

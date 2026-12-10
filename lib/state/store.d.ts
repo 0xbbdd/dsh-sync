@@ -8,6 +8,11 @@ export interface StorePaths {
     tempDir: string;
 }
 export declare function resolveStorePaths(dshHome: string): StorePaths;
+export interface StoreMigration {
+    from: string;
+    to: string;
+}
+export declare function migrateLegacyStoreDirectory(paths: StorePaths, dshHome: string): Promise<StoreMigration | null>;
 export declare function ensureStoreDirs(paths: StorePaths): Promise<void>;
 export declare function defaultAutoSync(): AutoSyncConfig;
 export declare function defaultSectionScopes(): SectionScopes;

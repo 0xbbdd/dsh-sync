@@ -1,4 +1,4 @@
-# DSH 配置与插件同步 / DSH Config & Plugin Sync
+# DSH 同步 / DSH Sync
 
 > 一个 DeepSeek Harness（DSH）插件：把你的 **DSH 配置、模型 provider、插件清单与配置、密钥、MCP 服务** 同步到 Git / WebDAV / S3 兼容存储，在多台设备之间保持一致。
 >
@@ -43,7 +43,7 @@
 ### 存储布局
 
 ```
-dsh-config-sync/                    # 可配置的根前缀
+dsh-sync/                            # 可配置的根前缀
 ├── manifest.json                   # 版本、revision、设备列表、各文档摘要
 ├── profiles/<profile>/
 │   ├── dsh-config.json             # 配置文件（原文）+ 解析后的条目
@@ -61,10 +61,10 @@ dsh-config-sync/                    # 可配置的根前缀
 从 npm 安装（推荐，装的是预构建产物，不需要构建授权）：
 
 ```bash
-dsh plugin --profile desktop add dsh-sync
+dsh plugin --profile desktop add @0xbbdd/dsh-sync
 ```
 
-装进的是当前 profile 的 `node_modules`，并对整个 profile 生效。装完重启 DSH（或等待 HMR），设置页会出现 **配置与插件同步**。
+装进的是当前 profile 的 `node_modules`，并对整个 profile 生效。装完重启 DSH（或等待 HMR），设置页会出现 **DSH 同步**。
 
 也可以从 GitHub 装，但要带上已构建的 `lib/`（本仓库提交了它）：
 
@@ -82,10 +82,14 @@ npm run verify        # typecheck + build + 全部测试
 然后在 DSH 里安装这个目录：
 
 ```
-plugin_manager install_bundle  target: /绝对路径/dsh-configandplugin-sync
+plugin_manager install_bundle  target: /绝对路径/dsh-sync
 ```
 
 > `lib/` 是构建产物但需要提交进仓库：DSH 安装插件时会阻止依赖的构建脚本，所以 Git 安装必须带上已构建的一半。`npm publish` 会通过 `prepack` 重新构建，因此发出去的 tarball 不会带过期的产物。
+
+### 从旧命名升级
+
+首次启动会自动把 `$DSH_HOME/dsh-configandplugin-sync/` 迁移为 `$DSH_HOME/dsh-sync/`，并在一个版本内兼容旧 API 路由。远程 Git/WebDAV 目录需要从 `dsh-config-sync/` 移到 `dsh-sync/`；S3 的实际根路径是 `<prefix>/<storePath>`，迁移对象后应清理旧默认前缀，避免形成双层目录。
 
 ## 快速开始
 
@@ -103,9 +107,9 @@ plugin_manager install_bundle  target: /绝对路径/dsh-configandplugin-sync
 
 ### 方式 A：设置页保存到本机口令文件（推荐，桌面 App 用这个）
 
-**设置 → DSH 配置与插件同步 → 密钥 → 本机口令文件 → 输入口令 → 保存到本机**。
+**设置 → DSH 同步 → 密钥 → 本机口令文件 → 输入口令 → 保存到本机**。
 
-- 写入 `~/.dsh/dsh-configandplugin-sync/passphrase`，权限 `0600`；
+- 写入 `~/.dsh/dsh-sync/passphrase`，权限 `0600`；
 - **不经过环境变量、立即生效、无需重启**；
 - 只留在本机，不会被同步，也不会出现在任何页面或日志里。
 
@@ -201,12 +205,12 @@ patch 文件是按**原文**同步的（这样注释和 `!!js` 表达式才能�
 - **存储凭据不回传浏览器**：`webdav.password`、`webdav.token`、`s3.secretAccessKey`、`s3.sessionToken` 在所有 HTTP 响应中为空串；页面提交空值表示"保持原值"。
 - **日志脱敏**：`sk-…`、`ghp_…`、`xox…`、URL 里的 `user:pass@`、`Bearer …`、`password=…` 都会被替换。
 - **只同步 header/env 名称**，不同步其值。
-- 本机私有配置 `~/.dsh/dsh-configandplugin-sync/config.json` 权限 `0600`，目录 `0700`。
+- 本机私有配置 `~/.dsh/dsh-sync/config.json` 权限 `0600`，目录 `0700`。
 - ⚠️ 与 DSH 本身一致：Agent 以你的 OS 用户运行，因此本机凭据文件对 Agent 可读；这个插件能保证的是**不把密钥写进同步存储、不写进日志、不回传浏览器**。
 
 ## 发布与开发流程
 
-包名统一使用 `@alfredhuang211` scope，由 GitHub Actions 在打 `v*` 标签时通过 OIDC 自动发布（无 NPM_TOKEN）。
+包名统一使用 `@0xbbdd` scope，由 GitHub Actions 在打 `v*` 标签时通过 OIDC 自动发布（无 NPM_TOKEN）。
 
 - **开发、测试、发版、排错全流程**：[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 - **命名规则与重命名影响面**：[docs/PUBLISHING.md](docs/PUBLISHING.md)
@@ -240,10 +244,10 @@ client/src/           Web 设置页（React，注入 settings.section）
 ## 发布与命名约定
 
 - **GitHub 仓库**：`0xbbdd/dsh-sync`，分支 `main`。
-- **npm 包名**：统一带 scope —— `@alfredhuang211/<包名>`，避免与社区同名包冲突（例如 npm 上 `dsh-webdav-sync` 已属于 `GaoHu1997/dsh-webdav`）。
+- **npm 包名**：统一带 scope —— `@0xbbdd/<包名>`，避免与社区同名包冲突（例如 npm 上 `dsh-webdav-sync` 已属于 `GaoHu1997/dsh-webdav`）。
   - 公开分发：`npm publish --access public`（或在 `package.json` 设 `"publishConfig": { "access": "public" }`）；
   - 仅内部使用：保持默认私有可见性，用 `npm publish`。
-- 发布后，插件清单里的 `installSpec` 会自然变成 `@alfredhuang211/<包名>@<版本>`，其他设备可直接从 registry 还原；未发布时用 `github:0xbbdd/dsh-sync#<commit>`。
+- 发布后，插件清单里的 `installSpec` 会自然变成 `@0xbbdd/<包名>@<版本>`，其他设备可直接从 registry 还原；未发布时用 `github:0xbbdd/dsh-sync#<commit>`。
 - `link:` 安装但实为 **GitHub 干净检出**的插件会被自动识别成可还原规格；monorepo 内的包使用 `github:owner/repo#<commit>&path:/<子目录>`（pnpm 的子目录选择器）。
 
 ## 已知限制

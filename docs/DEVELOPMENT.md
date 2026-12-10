@@ -81,8 +81,8 @@ stay under 256 KiB.
 Changing the package name touches more than `package.json`. The rule that keeps
 this safe:
 
-**Module identifiers follow the package name. On-disk and on-wire state does
-not.**
+**Module identifiers follow the scoped package name. On-disk and on-wire state
+uses the stable unscoped short name.**
 
 | Identifier | Where | Scope | Why |
 |---|---|---|---|
@@ -91,12 +91,13 @@ not.**
 | client bundle `id` | `lib/client.js` (generated) | scoped | must equal the package name |
 | locale namespace | `src/constants.ts` `LOCALE_NS` | scoped | a namespace is an opaque string |
 | row `id` | `cordis.patch.yml` | unscoped | profile override key |
-| data directory | `src/constants.ts` `APP_DIR_NAME` | unscoped | `$DSH_HOME/dsh-configandplugin-sync/`; renaming orphans the stored passphrase and `config.json` |
-| HTTP route prefix | `src/http/api-types.ts` | unscoped | `/api/dsh-configandplugin-sync`, the contract between the two halves |
+| data directory | `src/constants.ts` `APP_DIR_NAME` | unscoped | `$DSH_HOME/dsh-sync/`; a future rename orphans the stored passphrase and `config.json` |
+| HTTP route prefix | `src/http/api-types.ts` | unscoped | `/api/dsh-sync`, the contract between the two halves |
 
-The 0.1.0 → 0.2.0 rename moved the first four and deliberately left the last
-three. That is why upgrading an existing install only means reinstalling the
-bundle: nothing on disk or on the wire moved.
+The four module identifiers carry the npm scope. The state identifiers remain unscoped so
+profile overrides, local paths, and HTTP routes stay simple. During a rename, keep old identifiers
+only behind explicit `LEGACY_*` constants; local-directory migration and route aliases should be
+removed after one compatibility release.
 
 ---
 
@@ -210,7 +211,7 @@ Publishing is only proven when the tarball downloads:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' \
-  https://registry.npmjs.org/@alfredhuang211/<pkg>/-/<pkg>-<version>.tgz
+  https://registry.npmjs.org/@0xbbdd/<pkg>/-/<pkg>-<version>.tgz
 ```
 
 `npm publish` prints success *before* the tarball is servable — measured 1.5 to 6
@@ -222,7 +223,7 @@ alone is not evidence.
 ## 8. Installing the result
 
 ```bash
-dsh plugin --profile desktop add @alfredhuang211/<package>
+dsh plugin --profile desktop add @0xbbdd/<package>
 ```
 
 Two things surprise people:
@@ -236,5 +237,5 @@ you get the previous release — not an error, just an older one.
 proves pnpm finished; the layer line proves the bundle actually loaded:
 
 ```bash
-dsh --profile desktop --dump-config | grep '== @alfredhuang211/'
+dsh --profile desktop --dump-config | grep '== @0xbbdd/'
 ```

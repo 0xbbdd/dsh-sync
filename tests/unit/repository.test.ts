@@ -28,7 +28,7 @@ function repository(backend: ReturnType<typeof createMemoryBackend>) {
   return createRepository({
     backend,
     logger,
-    generator: { name: 'dsh-configandplugin-sync', version: '0.1.0' },
+    generator: { name: 'dsh-sync', version: '0.1.0' },
   })
 }
 

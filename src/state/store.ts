@@ -1,5 +1,6 @@
 
 
+import { rename } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { hostname } from 'node:os'
 import type {
@@ -15,6 +16,7 @@ import { defaultScopes } from '../types.js'
 import {
   APP_DIR_NAME,
   DEFAULT_BRANCH,
+  LEGACY_APP_DIR_NAME,
   DEFAULT_PASSPHRASE_ENV,
   DEFAULT_STORE_PATH,
   DEFAULT_TOKEN_ENV,
@@ -22,7 +24,7 @@ import {
 import { randomId } from '../core/hash.js'
 import { parseJson, sanitizeJson } from '../core/json.js'
 import { displayPath } from '../core/paths.js'
-import { ensurePrivateDir, readTextFile, writePrivateFile } from '../core/fs.js'
+import { ensurePrivateDir, pathExists, readTextFile, writePrivateFile } from '../core/fs.js'
 
 
 export interface StorePaths {
@@ -54,6 +56,21 @@ export function resolveStorePaths(dshHome: string): StorePaths {
     workDir: join(dataDir, 'work'),
     tempDir: join(dataDir, 'tmp'),
   }
+}
+
+
+export interface StoreMigration {
+  from: string
+  to: string
+}
+
+
+export async function migrateLegacyStoreDirectory(paths: StorePaths, dshHome: string): Promise<StoreMigration | null> {
+  const legacyDir = join(dshHome, LEGACY_APP_DIR_NAME)
+  if (legacyDir === paths.dataDir) return null
+  if (!(await pathExists(legacyDir)) || (await pathExists(paths.dataDir))) return null
+  await rename(legacyDir, paths.dataDir)
+  return { from: legacyDir, to: paths.dataDir }
 }
 
 

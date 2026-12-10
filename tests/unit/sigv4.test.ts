@@ -189,7 +189,7 @@ describe('signAwsV4', () => {
 
   it('matches an independently computed signature for a realistic S3 PUT', () => {
     const url =
-      'https://s3.example.com/test-bucket/dsh-config-sync/profiles/desktop/plugins%20copy.json?x-id=PutObject&versionId=3'
+      'https://s3.example.com/test-bucket/dsh-sync/profiles/desktop/plugins%20copy.json?x-id=PutObject&versionId=3'
     const headers = { 'content-type': 'application/octet-stream', 'x-amz-meta-device': 'laptop-01' }
     const body = '{"hello":"世界"}'
     const date = new Date('2026-01-02T03:04:05.000Z')

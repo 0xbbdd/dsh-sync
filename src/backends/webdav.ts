@@ -234,7 +234,7 @@ export function createWebdavBackend(config: WebdavBackendConfig, options: Backen
   
   const baseHeaders = (): Record<string, string> => {
     const headers: Record<string, string> = {
-      'user-agent': 'dsh-configandplugin-sync',
+      'user-agent': 'dsh-sync',
       accept: 'application/xml, text/xml, */*',
     }
     const { authorization } = settings()

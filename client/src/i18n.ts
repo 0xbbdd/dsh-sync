@@ -1,7 +1,7 @@
 
 
 
-export const NS = 'dsh-sync'
+export const NS = '@0xbbdd/dsh-sync'
 
 
 export type Translate = (key: string, vars?: Record<string, string | number>) => string
@@ -11,7 +11,7 @@ export type Vars = Record<string, string | number>
 
 
 export const zh: Record<string, string> = {
-  nav: '配置与插件同步',
+  nav: 'DSH 同步',
 
   
   intro: '在多台设备之间同步 DSH 配置、模型 Provider、插件清单与配置、密钥和 MCP 服务；插件代码本身不会上传。支持 Git、WebDAV 与 S3 兼容存储。',
@@ -500,7 +500,7 @@ export const zh: Record<string, string> = {
 
 
 export const en: Record<string, string> = {
-  nav: 'Config & Plugin Sync',
+  nav: 'DSH Sync',
 
   intro: 'Synchronize DSH configuration, model providers, plugin inventory and configuration, secrets, and MCP servers across devices; plugin code itself is never uploaded. Backends: Git, WebDAV, and S3-compatible storage.',
   loading: 'Loading…',

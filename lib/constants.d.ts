@@ -1,9 +1,10 @@
-export declare const PACKAGE_NAME = "dsh-sync";
-export declare const TITLE_ZH = "DSH \u914D\u7F6E\u4E0E\u63D2\u4EF6\u540C\u6B65";
-export declare const TITLE_EN = "DSH Config & Plugin Sync";
-export declare const APP_DIR_NAME = "dsh-configandplugin-sync";
-export declare const LOCALE_NS = "dsh-sync";
-export declare const DEFAULT_STORE_PATH = "dsh-config-sync";
+export declare const PACKAGE_NAME = "@0xbbdd/dsh-sync";
+export declare const TITLE_ZH = "DSH \u540C\u6B65";
+export declare const TITLE_EN = "DSH Sync";
+export declare const APP_DIR_NAME = "dsh-sync";
+export declare const LEGACY_APP_DIR_NAME = "dsh-configandplugin-sync";
+export declare const LOCALE_NS = "@0xbbdd/dsh-sync";
+export declare const DEFAULT_STORE_PATH = "dsh-sync";
 export declare const DEFAULT_BRANCH = "main";
 export declare const DEFAULT_PASSPHRASE_ENV = "DSH_SYNC_PASSPHRASE";
 export declare const DEFAULT_TOKEN_ENV = "DSH_SYNC_TOKEN";

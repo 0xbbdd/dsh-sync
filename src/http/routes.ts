@@ -1,7 +1,7 @@
 
 
 import { SyncError, errorMessage, toSyncError } from '../core/errors.js'
-import { API_PREFIX } from './api-types.js'
+import { API_PREFIX, LEGACY_API_PREFIX } from './api-types.js'
 import type {
   ApiError,
   AutoSyncRequest,
@@ -259,35 +259,39 @@ export function registerHttpRoutes(options: { ctx: DshContext; engine: SyncEngin
       snapshots: async body => ({ entries: await options.engine.listSnapshots({ profile: typeof body.profile === 'string' ? body.profile : undefined }) }),
     }
 
-    for (const [name, handler] of Object.entries(handlers)) {
-      const path = `${API_PREFIX}/${name}`
-      disposers.push(
-        fetchRegistry.register({
-          path,
-          methods: ['POST'],
-          requestBody: 'buffered',
-          fetch: async (request: Request): Promise<Response> => {
-            try {
-              const body = await readBody(request)
-              if (request.signal.aborted) {
-                return failure(new SyncError('cancelled', '请求已取消 / request cancelled'))
+    for (const prefix of [API_PREFIX, LEGACY_API_PREFIX]) {
+      for (const [name, handler] of Object.entries(handlers)) {
+        const path = `${prefix}/${name}`
+        disposers.push(
+          fetchRegistry.register({
+            path,
+            methods: ['POST'],
+            requestBody: 'buffered',
+            fetch: async (request: Request): Promise<Response> => {
+              try {
+                const body = await readBody(request)
+                if (request.signal.aborted) {
+                  return failure(new SyncError('cancelled', '请求已取消 / request cancelled'))
+                }
+                const value = await handler(body)
+                return json({ ok: true, value })
+              } catch (error) {
+                const syncError = isSyncError(error) ? error : toSyncError(error)
+                if (syncError.code === 'internal') {
+                  options.logger.error(`API 失败 / API failure: ${name}: ${syncError.message}`)
+                } else {
+                  options.logger.debug(`API 拒绝 / API refusal: ${name}: ${syncError.code}`)
+                }
+                return failure(syncError)
               }
-              const value = await handler(body)
-              return json({ ok: true, value })
-            } catch (error) {
-              const syncError = isSyncError(error) ? error : toSyncError(error)
-              if (syncError.code === 'internal') {
-                options.logger.error(`API 失败 / API failure: ${name}: ${syncError.message}`)
-              } else {
-                options.logger.debug(`API 拒绝 / API refusal: ${name}: ${syncError.code}`)
-              }
-              return failure(syncError)
-            }
-          },
-        }),
-      )
+            },
+          }),
+        )
+      }
     }
-    options.logger.info(`已注册 ${Object.keys(handlers).length} 个设置页接口 / registered settings-page routes`)
+    options.logger.info(
+      `已注册 ${Object.keys(handlers).length * 2} 个设置页接口（含旧路由兼容）/ registered settings-page routes including the legacy prefix`,
+    )
   })
 
   return () => {
