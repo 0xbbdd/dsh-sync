@@ -179,7 +179,11 @@ function configurationEntries(editor: unknown, warnings: string[]): RawEntry[] |
     if (identity === null) continue
     const inherited = isRecordObject(item.inherited) ? item.inherited : {}
     const override = isRecordObject(item.override) ? item.override : {}
-    entries.push({ ...identity, config: deepMergeConfig(inherited, override), source: 'config-editor' })
+    // A row inserted by a patch carries its config on the entry itself and
+    // leaves `inherited`/`override` empty, so start from the effective entry
+    // config and then apply the composed layers.
+    const own = entryConfigValue(item.entry)
+    entries.push({ ...identity, config: deepMergeConfig(deepMergeConfig(own, inherited), override), source: 'config-editor' })
   }
   return entries.length > 0 ? entries : null
 }
